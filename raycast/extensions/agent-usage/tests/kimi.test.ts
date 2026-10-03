@@ -282,3 +282,91 @@ test("a failing refresh asks for login again without exposing details", async ()
       /\/login/.test(error.message) && !error.message.includes("test-secret"),
   );
 });
+
+test("an expired token adopts a newer one from disk without refreshing", async () => {
+  let reads = 0;
+  const read = async () => {
+    reads += 1;
+    return reads === 1
+      ? expiredCredentials()
+      : JSON.stringify({
+          access_token: "fresh-access",
+          refresh_token: "fresh-refresh",
+          expires_at: nowSeconds() + 600,
+        });
+  };
+  const usage = await readKimiUsage(
+    read,
+    (async (url, options) => {
+      assert.equal(url, "https://api.kimi.com/coding/v1/usages");
+      assert.equal(
+        new Headers(options?.headers).get("Authorization"),
+        "Bearer fresh-access",
+      );
+      return Response.json(payload);
+    }) as typeof fetch,
+    async () => assert.fail("must not save"),
+  );
+  assert.equal(usage.rows.length, 2);
+  assert.equal(reads, 2);
+});
+
+test("a refresh yields to a token another client wrote during the refresh", async () => {
+  const stored = [
+    expiredCredentials(),
+    expiredCredentials(),
+    JSON.stringify({
+      access_token: "winner-access",
+      refresh_token: "winner-refresh",
+      expires_at: nowSeconds() + 600,
+    }),
+  ];
+  let reads = 0;
+  const read = async () => stored[Math.min(reads++, stored.length - 1)];
+  const usage = await readKimiUsage(
+    read,
+    (async (url, options) => {
+      if (url === TOKEN_URL)
+        return Response.json({
+          access_token: "loser-access",
+          refresh_token: "loser-refresh",
+          expires_in: 900,
+        });
+      assert.equal(url, "https://api.kimi.com/coding/v1/usages");
+      assert.equal(
+        new Headers(options?.headers).get("Authorization"),
+        "Bearer winner-access",
+      );
+      return Response.json(payload);
+    }) as typeof fetch,
+    async () => assert.fail("must not save"),
+  );
+  assert.equal(usage.rows.length, 2);
+  // Initial read, pre-refresh re-read, pre-writeback re-read.
+  assert.equal(reads, 3);
+});
+
+test("a 429 with Retry-After names the wait; without it stays generic", async () => {
+  await assert.rejects(
+    readKimiUsage(
+      credentials,
+      (async () =>
+        new Response("test-secret", {
+          status: 429,
+          headers: { "Retry-After": "30" },
+        })) as typeof fetch,
+    ),
+    (error: Error) =>
+      /被限流，请 30 秒后重试。/.test(error.message) &&
+      !error.message.includes("test-secret"),
+  );
+  await assert.rejects(
+    readKimiUsage(
+      credentials,
+      (async () => new Response("test-secret", { status: 429 })) as typeof fetch,
+    ),
+    (error: Error) =>
+      error.message.includes("HTTP 429") &&
+      !error.message.includes("test-secret"),
+  );
+});

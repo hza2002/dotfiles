@@ -171,6 +171,43 @@ async function refreshToken(
   };
 }
 
+async function readCredentialsSafe(
+  read: (path: string) => Promise<string>,
+): Promise<Credentials | null> {
+  try {
+    return parseCredentials(await read(CREDENTIALS_PATH));
+  } catch {
+    return null;
+  }
+}
+
+/** Credentials to use once the access token read from disk is expiring or
+ *  was rejected. The file is shared with Kimi Code and other clients, and
+ *  refresh tokens rotate, so this re-reads twice: once before spending our
+ *  own refresh token (another client may have just written a fresh one) and
+ *  once before writing ours back (writing last would strand that client). */
+async function usableCredentials(
+  cred: Credentials,
+  read: (path: string) => Promise<string>,
+  request: typeof fetch,
+  save: (cred: Credentials) => Promise<void>,
+): Promise<Credentials> {
+  const newer = (candidate: Credentials | null) =>
+    candidate &&
+    candidate.access_token !== cred.access_token &&
+    !expiringSoon(candidate)
+      ? candidate
+      : null;
+  const latest = newer(await readCredentialsSafe(read));
+  if (latest) return latest;
+  if (!cred.refresh_token) return cred;
+  const refreshed = await refreshToken(cred, request);
+  const winner = newer(await readCredentialsSafe(read));
+  if (winner) return winner;
+  await save(refreshed);
+  return refreshed;
+}
+
 async function requestUsages(
   cred: Credentials,
   request: typeof fetch,
@@ -200,30 +237,29 @@ export async function readKimiUsage(
   } catch {
     throw new Error(LOGIN_MESSAGE);
   }
-  if (expiringSoon(cred) && cred.refresh_token) {
-    cred = await refreshToken(cred, request);
-    await save(cred);
-  }
+  if (expiringSoon(cred) && cred.refresh_token)
+    cred = await usableCredentials(cred, read, request, save);
   let response = await requestUsages(cred, request);
   if (response.status === 401 || response.status === 403) {
     // The CLI or another client may have just refreshed; re-read the file
     // before spending our own refresh token.
-    const latest = await read(CREDENTIALS_PATH)
-      .then(parseCredentials)
-      .catch(() => null);
-    if (
+    const latest = await readCredentialsSafe(read);
+    cred =
       latest &&
       latest.access_token !== cred.access_token &&
       !expiringSoon(latest)
-    ) {
-      cred = latest;
-    } else {
-      cred = await refreshToken(latest ?? cred, request);
-      await save(cred);
-    }
+        ? latest
+        : await usableCredentials(latest ?? cred, read, request, save);
     response = await requestUsages(cred, request);
     if (response.status === 401 || response.status === 403)
       throw new Error(LOGIN_MESSAGE);
+  }
+  if (response.status === 429) {
+    const retryAfter = Number(response.headers.get("retry-after"));
+    if (Number.isFinite(retryAfter) && retryAfter > 0)
+      throw new Error(
+        `Kimi 额度查询被限流，请 ${Math.ceil(retryAfter)} 秒后重试。`,
+      );
   }
   if (!response.ok)
     throw new Error(

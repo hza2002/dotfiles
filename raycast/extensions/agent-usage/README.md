@@ -28,9 +28,11 @@ Kimi Code reads the existing OAuth access token from
 `~/.kimi-code/credentials/kimi-code.json` and queries the same official
 `https://api.kimi.com/coding/v1/usages` endpoint as Kimi Code 0.41.0's `/usage`.
 It shows all returned quota windows and the weekly quota. Credentials are read
-only, never copied or logged; redirects are rejected. If the token expires, run
-`/usage` in Kimi Code to refresh authentication (or `/login` when signed out), then
-refresh Raycast. The extension does not refresh or overwrite Kimi's token file.
+only, never copied or logged; redirects are rejected. Expiring tokens are
+refreshed and written back atomically, re-reading the file first so a
+concurrent Kimi Code refresh is never overwritten. If the refresh itself is
+rejected, run `/usage` in Kimi Code (or `/login` when signed out), then refresh
+Raycast.
 Custom service endpoints and legacy `~/.kimi` logins are not used.
 
 ## Development
