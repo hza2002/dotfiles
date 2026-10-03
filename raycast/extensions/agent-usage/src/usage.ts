@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { chmod, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -21,6 +21,303 @@ export type Usage = {
   rateLimitReachedType?: string;
   capturedAt: number;
 };
+
+// ── Direct wham/usage path ──────────────────────────────────────────
+//
+// Primary fetch: a plain GET against the ChatGPT backend with the bearer
+// token from ~/.codex/auth.json, refreshing through the OAuth endpoint when
+// the token nears expiry. The app-server exchange further down stays as the
+// fallback for auth rejections and schema drift.
+
+const WHAM_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
+const CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token";
+// Public OAuth client id of the Codex CLI.
+const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
+const CODEX_AUTH_PATH = join(homedir(), ".codex/auth.json");
+// Treat the token as expired this early to avoid racing the server clock.
+// auth.json stores no expiry field; it is read from the JWT exp claim.
+const TOKEN_EXPIRY_SKEW_SECONDS = 300;
+
+/** Marker: hand off to the app-server path (auth rejection, schema drift). */
+export class FallbackError extends Error {}
+
+type CodexAuth = {
+  accessToken: string;
+  refreshToken?: string;
+  idToken?: string;
+  accountId?: string;
+};
+
+export function parseAuth(raw: string): CodexAuth | undefined {
+  try {
+    const auth = JSON.parse(raw);
+    if (auth?.auth_mode !== "chatgpt" || auth.OPENAI_API_KEY) return undefined;
+    const tokens = auth.tokens ?? {};
+    const text = (key: string) => {
+      const value = tokens[key];
+      return typeof value === "string" && value.trim() ? value : undefined;
+    };
+    const accessToken = text("access_token");
+    if (!accessToken) return undefined;
+    return {
+      accessToken,
+      refreshToken: text("refresh_token"),
+      idToken: text("id_token"),
+      accountId: text("account_id"),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function jwtExpiration(token: string): number | undefined {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+    );
+    return typeof payload?.exp === "number" ? payload.exp : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function tokenExpiringSoon(auth: CodexAuth): boolean {
+  const exp = jwtExpiration(auth.accessToken);
+  // A non-JWT token is treated as usable; a 401 triggers the refresh path.
+  return (
+    exp !== undefined && exp <= Date.now() / 1000 + TOKEN_EXPIRY_SKEW_SECONDS
+  );
+}
+
+function jwtEmail(idToken: string | undefined): string | undefined {
+  if (!idToken) return undefined;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8"),
+    );
+    return typeof payload?.email === "string" && payload.email.trim()
+      ? payload.email
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Pure merge so writeback preserves unknown keys (`auth_mode`, future
+ *  fields): only the rotated tokens and `last_refresh` change. */
+export function mergeAuthTokens(
+  raw: string,
+  auth: CodexAuth,
+  lastRefresh: string,
+): string | undefined {
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return undefined;
+    const tokens =
+      typeof value.tokens === "object" && value.tokens !== null
+        ? value.tokens
+        : (value.tokens = {});
+    tokens.access_token = auth.accessToken;
+    if (auth.refreshToken) tokens.refresh_token = auth.refreshToken;
+    if (auth.idToken) tokens.id_token = auth.idToken;
+    if (auth.accountId) tokens.account_id = auth.accountId;
+    value.last_refresh = lastRefresh;
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeCodexAuth(auth: CodexAuth): Promise<void> {
+  const raw = await readFile(CODEX_AUTH_PATH, "utf8");
+  const merged = mergeAuthTokens(raw, auth, new Date().toISOString());
+  if (!merged) throw new FallbackError("auth.json merge failed");
+  const tmp = `${CODEX_AUTH_PATH}.tmp`;
+  await writeFile(tmp, merged);
+  await chmod(tmp, 0o600);
+  await rename(tmp, CODEX_AUTH_PATH);
+}
+
+async function requestWhamUsage(
+  auth: CodexAuth,
+  request: typeof fetch,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${auth.accessToken}`,
+    Accept: "application/json",
+    "User-Agent": "codex_cli_rs",
+  };
+  if (auth.accountId) headers["ChatGPT-Account-Id"] = auth.accountId;
+  try {
+    return await request(WHAM_USAGE_URL, {
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new Error("Codex 额度查询失败或超时，请检查网络后刷新。");
+  }
+}
+
+async function refreshCodexTokens(
+  auth: CodexAuth,
+  request: typeof fetch,
+): Promise<CodexAuth> {
+  if (!auth.refreshToken) throw new FallbackError("no refresh token");
+  let response: Response;
+  try {
+    response = await request(CODEX_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        client_id: CODEX_CLIENT_ID,
+        grant_type: "refresh_token",
+        refresh_token: auth.refreshToken,
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new FallbackError("refresh transport failed");
+  }
+  // A rejected refresh means the login itself is stale; the app-server
+  // fallback knows how to surface that to the user.
+  if (!response.ok)
+    throw new FallbackError(`refresh rejected (${response.status})`);
+  const body = (await response.json().catch(() => null)) as Record<
+    string,
+    unknown
+  > | null;
+  const accessToken =
+    typeof body?.access_token === "string" && body.access_token.trim()
+      ? body.access_token
+      : undefined;
+  if (!accessToken) throw new FallbackError("refresh returned no token");
+  const text = (key: string) => {
+    const value = body?.[key];
+    return typeof value === "string" && value.trim() ? value : undefined;
+  };
+  return {
+    accessToken,
+    // Refresh tokens rotate; always prefer the fresh one.
+    refreshToken: text("refresh_token") ?? auth.refreshToken,
+    idToken: text("id_token") ?? auth.idToken,
+    accountId: auth.accountId,
+  };
+}
+
+/** Auth to use once the access token read from disk is expiring. The file
+ *  is shared with the Codex CLI and OpenAI rotates refresh tokens, so this
+ *  re-reads twice: once before spending our own refresh token (the CLI may
+ *  have just written a fresh one) and once before writing ours back
+ *  (writing last would strand the CLI's session). */
+async function usableCodexAuth(
+  auth: CodexAuth,
+  read: () => Promise<string | undefined>,
+  request: typeof fetch,
+  save: (auth: CodexAuth) => Promise<void>,
+): Promise<CodexAuth> {
+  const newer = (candidate: CodexAuth | undefined) =>
+    candidate &&
+    candidate.accessToken !== auth.accessToken &&
+    !tokenExpiringSoon(candidate)
+      ? candidate
+      : undefined;
+  const latest = newer(parseAuthSafe(await read()));
+  if (latest) return latest;
+  if (!auth.refreshToken) return auth;
+  const refreshed = await refreshCodexTokens(auth, request);
+  const winner = newer(parseAuthSafe(await read()));
+  if (winner) return winner;
+  await save(refreshed);
+  return refreshed;
+}
+
+function parseAuthSafe(raw: string | undefined): CodexAuth | undefined {
+  return raw === undefined ? undefined : parseAuth(raw);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asFiniteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Parse `GET wham/usage`. Windows are classified by `limit_window_seconds`
+ *  (18000 = 5h, 604800 = week), not by slot: the weekly window appears in
+ *  `primary_window` when no 5h limit applies, and either slot may be null. */
+export function parseWhamUsage(
+  payload: unknown,
+): { fiveHour?: UsageWindow; weekly?: UsageWindow } | undefined {
+  const data = asRecord(payload);
+  const rateLimit = asRecord(data.rate_limit);
+  const usage: { fiveHour?: UsageWindow; weekly?: UsageWindow } = {};
+  for (const slot of ["primary_window", "secondary_window"] as const) {
+    const window = asRecord(rateLimit[slot]);
+    const used = asFiniteNumber(window.used_percent);
+    if (used === null || used < 0 || used > 100) continue;
+    const resetAt = asFiniteNumber(window.reset_at);
+    const value: UsageWindow = {
+      usedPercent: used,
+      resetsAt: resetAt !== null && resetAt > 0 ? resetAt : null,
+    };
+    const seconds = asFiniteNumber(window.limit_window_seconds);
+    if (seconds === 18_000 && !usage.fiveHour) usage.fiveHour = value;
+    if (seconds === 604_800 && !usage.weekly) usage.weekly = value;
+  }
+  return usage.fiveHour || usage.weekly ? usage : undefined;
+}
+
+/** Direct fetch with injectable storage and transport. A `FallbackError`
+ *  tells the caller to retry through the app-server exchange; anything else
+ *  is a real failure to show the user. */
+export async function readUsageDirect(
+  read: () => Promise<string | undefined> = async () =>
+    readFile(CODEX_AUTH_PATH, "utf8").catch(() => undefined),
+  request: typeof fetch = fetch,
+  save: (auth: CodexAuth) => Promise<void> = writeCodexAuth,
+): Promise<Usage> {
+  let auth = parseAuthSafe(await read());
+  if (!auth) throw new Error("请先在 Codex 中登录 GPT 账号。");
+  if (tokenExpiringSoon(auth) && auth.refreshToken)
+    auth = await usableCodexAuth(auth, read, request, save);
+  let response = await requestWhamUsage(auth, request);
+  if (response.status === 401 || response.status === 403) {
+    // The Codex CLI may have just refreshed. Re-read the file before
+    // spending our own refresh token.
+    const latest = parseAuthSafe(await read());
+    auth =
+      latest &&
+      latest.accessToken !== auth.accessToken &&
+      !tokenExpiringSoon(latest)
+        ? latest
+        : await usableCodexAuth(latest ?? auth, read, request, save);
+    response = await requestWhamUsage(auth, request);
+    if (response.status === 401 || response.status === 403)
+      throw new FallbackError("direct usage request stayed unauthorized");
+  }
+  if (!response.ok)
+    throw new Error(
+      `Codex 额度查询失败（HTTP ${response.status}），请稍后刷新。`,
+    );
+  const payload = await response.json().catch(() => null);
+  if (payload === null)
+    throw new FallbackError("direct usage returned invalid JSON");
+  const windows = parseWhamUsage(payload);
+  if (!windows) throw new FallbackError("direct usage schema drifted");
+  return {
+    email: jwtEmail(auth.idToken) ?? "GPT 登录账号",
+    capturedAt: Date.now(),
+    ...windows,
+  };
+}
 
 export function parseUsage(
   result: any,
@@ -110,11 +407,7 @@ export function parseUsage(
 
 async function localAccountId(): Promise<string | undefined> {
   try {
-    const auth = JSON.parse(
-      await readFile(join(homedir(), ".codex/auth.json"), "utf8"),
-    );
-    if (auth.auth_mode === "chatgpt" && !auth.OPENAI_API_KEY)
-      return auth.tokens?.account_id;
+    return parseAuth(await readFile(CODEX_AUTH_PATH, "utf8"))?.accountId;
   } catch {
     /* Missing authentication is handled as a signed-out state. */
   }
@@ -243,6 +536,13 @@ export function queryCodex(
 }
 
 export async function readUsage(): Promise<Usage> {
+  try {
+    return await readUsageDirect();
+  } catch (error) {
+    if (!(error instanceof FallbackError)) throw error;
+    // Auth rejections and schema drift degrade to the app-server exchange,
+    // the known-good protocol from before the direct path existed.
+  }
   const before = await localAccountId();
   if (!before) throw new Error("请先在 Codex 中登录 GPT 账号。");
   const usage = await queryCodex(before);

@@ -10,11 +10,15 @@ the system timezone and a 24-hour clock. Countdowns update every 30 seconds;
 reaching a reset time requires a fresh query. Results remain in memory only.
 
 The extension reads `~/.codex/auth.json` to verify the account, then queries the
-Homebrew Codex CLI at `/opt/homebrew/bin/codex` using `account/rateLimits/read`.
-The short-lived query process selects the official OpenAI provider for itself.
-Codex owns authentication and normal token refresh. No conversation is started.
-API-key login, missing login, changed accounts and unavailable windows are shown
-explicitly. Requires macOS, Raycast and the Homebrew Codex CLI.
+official `https://chatgpt.com/backend-api/wham/usage` endpoint directly with the
+OAuth access token. Expiring tokens are refreshed against OpenAI's OAuth token
+endpoint and written back atomically, re-reading the file first so a concurrent
+Codex CLI login is never stranded. If the direct query is rejected or its schema
+changes, the extension falls back to the Homebrew Codex CLI at
+`/opt/homebrew/bin/codex` using `account/rateLimits/read`. No conversation is
+started. API-key login, missing login, changed accounts and unavailable windows
+are shown explicitly. Requires macOS and Raycast; the Homebrew Codex CLI is only
+needed for the fallback path.
 
 Sources are declared in `src/index.tsx`; each supplies a query and a section
 renderer, so new plans can use their own quota windows and authentication without

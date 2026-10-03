@@ -6,9 +6,15 @@ import type { spawn } from "node:child_process";
 import {
   codexView,
   countdownText,
+  FallbackError,
   formatLocalTime,
+  jwtExpiration,
+  mergeAuthTokens,
+  parseAuth,
   parseUsage,
+  parseWhamUsage,
   queryCodex,
+  readUsageDirect,
   remainingText,
   resetDetail,
   rowText,
@@ -367,4 +373,231 @@ test("a stalled server times out and is terminated", async (context) => {
   context.mock.timers.tick(20000);
   await assert.rejects(pending, /超时/);
   assert.ok(server.child.killed);
+});
+
+// ── Direct wham/usage path ──────────────────────────────────────────
+
+const WHAM_URL = "https://chatgpt.com/backend-api/wham/usage";
+const CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token";
+
+const whamPayload = {
+  rate_limit: {
+    primary_window: {
+      used_percent: 39,
+      limit_window_seconds: 18000,
+      reset_at: 1700001330,
+    },
+    secondary_window: {
+      used_percent: 17.5,
+      limit_window_seconds: 604800,
+      reset_at: 1700345600,
+    },
+  },
+};
+
+const authJson = (accessToken: string, refreshToken: string | null = "r") =>
+  JSON.stringify({
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      id_token: "id-token",
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      account_id: "acct-1",
+    },
+    last_refresh: "2026-10-01T00:00:00Z",
+  });
+
+const jwtWithExp = (exp: number) =>
+  `header.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.signature`;
+
+test("direct usage classifies windows by length, not slot", () => {
+  const usage = parseWhamUsage(whamPayload)!;
+  assert.equal(usage.fiveHour?.usedPercent, 39);
+  assert.equal(usage.fiveHour?.resetsAt, 1700001330);
+  // Floats are tolerated.
+  assert.equal(usage.weekly?.usedPercent, 17.5);
+  assert.equal(usage.weekly?.resetsAt, 1700345600);
+
+  // The weekly window shows up in primary_window when no 5h limit applies,
+  // and either slot may be null.
+  const shifted = parseWhamUsage({
+    rate_limit: {
+      primary_window: { used_percent: 40, limit_window_seconds: 604800 },
+      secondary_window: null,
+    },
+  })!;
+  assert.equal(shifted.fiveHour, undefined);
+  assert.equal(shifted.weekly?.usedPercent, 40);
+
+  assert.equal(parseWhamUsage({}), undefined);
+  assert.equal(parseWhamUsage({ rate_limit: { primary_window: null } }), undefined);
+  assert.equal(
+    parseWhamUsage({
+      rate_limit: {
+        primary_window: { used_percent: 10, limit_window_seconds: 3600 },
+      },
+    }),
+    undefined,
+  );
+});
+
+test("parseAuth requires a ChatGPT login with an access token", () => {
+  const auth = parseAuth(authJson("tok"))!;
+  assert.equal(auth.accessToken, "tok");
+  assert.equal(auth.accountId, "acct-1");
+  assert.equal(parseAuth(authJson("  ")), undefined);
+  assert.equal(
+    parseAuth(JSON.stringify({ auth_mode: "apikey", tokens: { access_token: "tok" } })),
+    undefined,
+  );
+  assert.equal(parseAuth("not json"), undefined);
+  // The exp claim is read out of JWT segments; other tokens have none.
+  assert.equal(jwtExpiration(jwtWithExp(1700000000)), 1700000000);
+  assert.equal(jwtExpiration("not-a-jwt"), undefined);
+});
+
+test("mergeAuthTokens rotates tokens and preserves unknown keys", () => {
+  const raw = JSON.stringify({
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    future_field: { nested: true },
+    tokens: {
+      id_token: "old-id",
+      access_token: "old-access",
+      refresh_token: "old-refresh",
+      account_id: "acct-1",
+    },
+    last_refresh: "2026-09-01T00:00:00Z",
+  });
+  const merged = JSON.parse(
+    mergeAuthTokens(
+      raw,
+      {
+        accessToken: "new-access",
+        refreshToken: "new-refresh",
+        idToken: "new-id",
+        accountId: "acct-1",
+      },
+      "2026-10-03T00:00:00Z",
+    )!,
+  );
+  assert.equal(merged.tokens.access_token, "new-access");
+  assert.equal(merged.tokens.refresh_token, "new-refresh");
+  assert.equal(merged.tokens.id_token, "new-id");
+  assert.equal(merged.last_refresh, "2026-10-03T00:00:00Z");
+  assert.equal(merged.auth_mode, "chatgpt");
+  assert.equal(merged.future_field.nested, true);
+  assert.ok("OPENAI_API_KEY" in merged);
+});
+
+test("direct fetch sends bearer and account headers", async () => {
+  const usage = await readUsageDirect(
+    async () => authJson("access-token"),
+    (async (url, options) => {
+      assert.equal(url, WHAM_URL);
+      const headers = new Headers(options?.headers);
+      assert.equal(headers.get("Authorization"), "Bearer access-token");
+      assert.equal(headers.get("ChatGPT-Account-Id"), "acct-1");
+      return Response.json(whamPayload);
+    }) as typeof fetch,
+    async () => assert.fail("no writeback when the token is fresh"),
+  );
+  assert.equal(usage.fiveHour?.usedPercent, 39);
+  assert.equal(usage.weekly?.usedPercent, 17.5);
+  assert.equal(usage.email, "GPT 登录账号");
+});
+
+test("an expiring token is refreshed and written back before querying", async () => {
+  const saved: { accessToken: string; refreshToken?: string }[] = [];
+  const raw = authJson(jwtWithExp(1), "old-refresh");
+  const usage = await readUsageDirect(
+    async () => raw,
+    (async (url, options) => {
+      if (url === CODEX_TOKEN_URL) {
+        const body = JSON.parse(String(options?.body));
+        assert.equal(body.client_id, "app_EMoamEEZ73f0CkXaXp7hrann");
+        assert.equal(body.grant_type, "refresh_token");
+        assert.equal(body.refresh_token, "old-refresh");
+        return Response.json({
+          access_token: "fresh-access",
+          refresh_token: "rotated-refresh",
+          id_token: "fresh-id",
+        });
+      }
+      assert.equal(url, WHAM_URL);
+      assert.equal(
+        new Headers(options?.headers).get("Authorization"),
+        "Bearer fresh-access",
+      );
+      return Response.json(whamPayload);
+    }) as typeof fetch,
+    async (auth) => {
+      saved.push(auth);
+    },
+  );
+  assert.equal(usage.fiveHour?.usedPercent, 39);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].accessToken, "fresh-access");
+  // Rotated refresh tokens must be written back.
+  assert.equal(saved[0].refreshToken, "rotated-refresh");
+});
+
+test("a 401 adopts a newer token written by another client", async () => {
+  let reads = 0;
+  const authorizations: (string | null)[] = [];
+  const usage = await readUsageDirect(
+    async () => {
+      reads += 1;
+      return reads === 1
+        ? authJson("stale-access")
+        : authJson("sibling-access", "sibling-refresh");
+    },
+    (async (url, options) => {
+      assert.equal(url, WHAM_URL);
+      authorizations.push(new Headers(options?.headers).get("Authorization"));
+      return authorizations.length === 1
+        ? new Response("secret", { status: 401 })
+        : Response.json(whamPayload);
+    }) as typeof fetch,
+    async () => assert.fail("a sibling rotation needs no writeback"),
+  );
+  assert.equal(usage.fiveHour?.usedPercent, 39);
+  assert.deepEqual(authorizations, [
+    "Bearer stale-access",
+    "Bearer sibling-access",
+  ]);
+});
+
+test("a second 401 and schema drift fall back to the app-server", async () => {
+  await assert.rejects(
+    readUsageDirect(
+      async () => authJson("access-token", null),
+      (async () => new Response("secret", { status: 401 })) as typeof fetch,
+      async () => assert.fail("no writeback without a refresh"),
+    ),
+    (error: Error) => error instanceof FallbackError,
+  );
+  await assert.rejects(
+    readUsageDirect(
+      async () => authJson("access-token", null),
+      (async () => Response.json({ unexpected: true })) as typeof fetch,
+      async () => assert.fail("no writeback on schema drift"),
+    ),
+    (error: Error) => error instanceof FallbackError,
+  );
+});
+
+test("server errors surface the status without raw server content", async () => {
+  await assert.rejects(
+    readUsageDirect(
+      async () => authJson("access-token", null),
+      (async () => new Response("test-secret", { status: 500 })) as typeof fetch,
+      async () => assert.fail("no writeback on server errors"),
+    ),
+    (error: Error) =>
+      !(error instanceof FallbackError) &&
+      /HTTP 500/.test(error.message) &&
+      !error.message.includes("test-secret"),
+  );
 });
