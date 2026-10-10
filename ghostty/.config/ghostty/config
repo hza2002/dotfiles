@@ -34,13 +34,17 @@ cursor-style = bar
 cursor-color = #9cc9eb
 config-file = shaders/local/cursor-effects.conf
 custom-shader-animation = true
+# The self-maintained fork build (~/repo/archives/ghostty) pauses the shader
+# animation 500ms after the cursor stops (custom-shader-animation-cooldown,
+# fork default). Official builds lack that key and animate continuously.
 
 # treats Option as Alt, required for nvim and zsh Alt-key bindings
 macos-option-as-alt = true
 
 # quit the app when the last window closes, don't linger in the Dock
 quit-after-last-window-closed = true
-# updates are managed by brew; disable the built-in update checker
+# updates come from the self-maintained fork build (~/repo/archives/ghostty),
+# not brew and not the built-in updater
 auto-update = off
 
 # open Ghostty → attach the main tmux session, create it in the scratch workspace if absent.
