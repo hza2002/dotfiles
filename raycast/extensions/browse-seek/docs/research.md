@@ -1,8 +1,10 @@
+> 当前范围：仅 Karakeep。以下浏览器及多来源研究为历史记录，已不对应当前实现；以 [当前设计](design.md) 为准。
+
 # Research and validation
 
 Updated: 2026-10-10. Evidence below distinguishes source inspection from runtime
 verification. Subagents reviewed browser extensions, search libraries, and the
-proposed architecture. No BrowseSeek implementation exists yet.
+proposed architecture. The first BrowseSeek implementation now follows these decisions.
 
 ## Comparable products and lessons
 
@@ -153,3 +155,19 @@ again when implementing and commit the resulting dependency lockfile.
 Future implementation checks should target these behavioral risks plus scoped
 build/tests/lint, not mechanical component-call assertions. Run no unrelated
 component checks for these documents. No code, deployment, commit or push occurred.
+
+## First-version validation
+
+The implemented REST client successfully validated list pagination, bookmark
+details, and hybrid search against the configured server using read-only
+credentials. Raycast displayed Chrome tabs and history and matched a typed query
+with source counts. Scoped build/lint and 17 behavior tests pass; TypeScript
+checking also passes. No signed-URL opening was verified against a real archive
+asset; tests cover fresh requests and invalid destinations. Credentials remain
+in Raycast Preferences and are not copied from `.env` automatically.
+
+## Scope reduction
+
+Chrome tab/history I/O, favicon exports, profile preference, source dropdown,
+sections, local matching and their tests have been removed. Karakeep transport,
+server ranking, pagination, detail preview and local opening preferences remain.

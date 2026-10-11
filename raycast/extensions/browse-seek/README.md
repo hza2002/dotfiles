@@ -1,29 +1,55 @@
 # BrowseSeek
 
-A personal Raycast search entry point for Karakeep, Chrome history, and open
-Chrome tabs. Select a result to open its URL, focus its tab, or open its saved
-version. This directory currently contains design documents only.
+用于检索和打开 Karakeep 收藏的个人 Raycast 扩展。直接使用服务器的
+混合检索与排序；浏览器标签页、历史记录由 Vimium 负责。
 
-- [Original brief](docs/brief.md): initial context, known server facts, constraints.
-- [Design](docs/design.md): accepted product and architecture decisions.
-- [Research and validation](docs/research.md): evidence, limitations, runtime checks.
+## 开发与设置
 
-## Repository ownership
+需要 macOS、Raycast 和 Node >= 22.22.2。
 
-BrowseSeek belongs to the parent dotfiles Git repository. Do not initialize a
-nested Git repository. Keep implementation, dependencies, documentation, and
-component checks scoped to this extension when implementation is approved.
+```sh
+cd raycast/extensions/browse-seek
+npm ci
+npm run dev
+```
 
-Credentials, browser databases, exported favicon images, generated bundles,
-typings, caches, and local preferences are machine state and must stay outside
-Git. API credentials belong in Raycast Preferences, not these documents.
+在 Raycast 的 BrowseSeek 扩展设置中填写 Karakeep 服务地址（根地址或
+`/api/v1`）和只读 API 密钥。未配置时显示设置提示。`.env` 仅用于本地只读
+验证，扩展不会自动读取它。无需 Chrome、浏览器数据库或自动化权限。
 
-The parent repository instructions apply. Do not commit or push without an
-explicit request. The existing `./check raycast <extension>` convention should
-be extended for BrowseSeek during implementation; that check is not available
-for this documentation-only directory yet.
+- 回车：打开原网页；设置存档优先后打开网页存档。
+- Cmd-K：原网页、存档、详情、复制网址及打开偏好。
+- Cmd-Shift-P：切换原生详情预览。
+- Cmd-Shift-O：打开网页存档（可用时）。
+- Cmd-R：刷新当前列表（失败时保留同一查询、同一模式的已加载结果）。
+- Cmd-Shift-M：切换综合／关键词检索；也可使用搜索栏菜单。
 
-If the extension later needs an independent release or collaboration lifecycle,
-extract its directory and history into a standalone repository. Prefer keeping
-that checkout outside dotfiles; consider a submodule only if dotfiles must pin
-its revision. Neither extraction nor a submodule is needed now.
+空查询显示最近收藏；输入后搜索。结果每页 30 条，滚动加载更多。
+时序、分页大小和额外快捷键集中在 `src/config.ts`。
+默认综合检索（全文＋语义）；关键词模式只做服务端全文检索。两种模式均保留
+服务端排序。列表优先显示已有摘要，没有摘要时使用网页描述或文本内容；
+不为列表逐条请求详情。预览默认关闭，只为当前选中项获取详情，分区显示
+摘要、网页描述／内容和笔记。旧查询或不同模式的结果不会混入当前结果。
+刷新同时更新当前选中的预览，并使其他旧详情失效，不额外逐条加载。
+链接缺少标题时回退显示域名和路径，并在右侧标记“缺标题”；原网址无效时
+标记“原网址不可用”。预览解释回退原因，服务器修复后刷新即可恢复。
+摘要、描述和图标是可选信息，缺失时不报警。仅在已知有存档或设置过存档
+优先时提供存档操作，实际打开前重新核查详情并获取临时链接。
+打开扩展设置后退出当前命令，修改后重新运行以读取新配置。
+
+原始 URL 保持不变。打开偏好按 Karakeep 实例和收藏 ID 存在本机 Raycast
+LocalStorage 中，不修改服务器。临时存档链接在打开时获取，不缓存。
+当前部署的存档链接匿名访问仍会跳转 Authelia；浏览器可能需要登录，
+签名 URL 本身不保证绕过反向代理鉴权。
+
+## 维护
+
+扩展属于父级 dotfiles 仓库，不创建独立 Git 仓库。遵守父级仓库指令；
+未经明确授权不提交或推送。凭据、生成文件、缓存及本机状态不进入 Git。
+
+从仓库根目录运行 `./check raycast browse-seek`；类型检查在扩展目录运行
+`npx tsc --noEmit`。
+
+- [当前设计](docs/design.md)
+- [历史研究及验证](docs/research.md)
+- [原始简报](docs/brief.md)：历史背景，后续决定以当前设计为准。

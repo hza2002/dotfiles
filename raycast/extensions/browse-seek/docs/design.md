@@ -1,218 +1,76 @@
-# BrowseSeek design
+# BrowseSeek 当前设计
 
-Status: discussion decisions accepted; implementation not authorized.
-Updated: 2026-10-10.
+状态：实现已获授权。更新：2026-10-10。
 
-The original brief is context, not an implementation specification. This file
-records the subsequent accepted decisions. Research limitations are recorded in
-[research.md](research.md). Do not interpret unverified capabilities as promises.
+## 范围
 
-## Goal and scope
+一个 Raycast 命令检索 Karakeep 收藏。标签页和历史由 Vimium 负责，
+已移除对应实现、设置和测试，不保留隐藏开关或通用来源框架。
+原始简报和历史研究中的多来源方案已被本次决定取代。
 
-One Raycast command searches three sources: self-hosted Karakeep, Chrome history,
-and currently open Chrome tabs. Opening an existing tab means focusing it.
-Karakeep replaces browser bookmarks as the collection source of truth.
+不做浏览器书签、本地 Markdown、Google 搜索、本地 embedding、正文抓取、
+自动死链检测、后台任务或服务器改动。
 
-First version targets Chrome and one selected profile. Preserve browser/profile
-identity where available without implementing a multi-browser framework. Chrome
-AppleScript does not expose a profile identifier for windows, so tab enumeration
-covers ordinary Chrome windows; history uses the configured profile.
+## 检索与列表
 
-Excluded: browser bookmarks, local Markdown, web search, page-body collection,
-local embedding models, automatic dead-link probes, scheduled tasks, background
-browser listeners, collection CRUD, server operations, and server changes.
+直接使用 Karakeep hybrid 检索和服务器排序，不做本地二次排序。
+默认综合（hybrid）检索，搜索栏原生菜单或 Cmd-Shift-M 切换关键词（fts）检索。
+模式切换保留输入，取消旧请求、重置选择和分页；响应身份包含查询和模式。
+空查询显示最近收藏，包括已归档收藏。
 
-## Search and defaults
+输入防抖 200ms；初次最近收藏加载延迟 400ms；每页 30 条，
+使用原生分页。参数集中在 `src/config.ts`。
+新输入立即使旧结果失效，取消旧请求；响应保留查询身份以防过时结果显示。
+不持久缓存候选、不存完整索引、不缓存存档签名链接。
 
-- Karakeep uses the existing remote search API and its full-text/semantic
-  capabilities. Preserve server ranking and do not apply a title-only filter.
-- History and tabs match title plus URL locally: case-insensitive, trimmed,
-  order-independent words, all words present across either field. No synonym,
-  pinyin, typo correction, or advanced query syntax in the initial design.
-- Tabs are read once on command entry and filtered without repeated AppleScript
-  calls. History querying strategy must avoid loading an entire unbounded database.
-- Empty input shows current tabs, recent Karakeep saves, and recent history.
-- Karakeep search includes archived bookmarks. No archive filter or row marker.
-- Remote search debounce starts at 200 ms. Empty-input recent-bookmark loading
-  delay starts at 400 ms. Local matching has no artificial delay. The first
-  value has upstream guidance; the second is a project hypothesis to measure.
-- Starting input invalidates the previous query immediately; debounce delays only
-  the new request. Cancel where supported and reject obsolete responses regardless.
-- Clear input restores already available defaults; if defaults were never loaded,
-  request them immediately. Default requests must not overwrite active searches.
+没有来源筛选或分区标题。自有界面文案使用中文。
+标题或有意义的文本是主要信息，站点现有 favicon 可用时直接使用。
+列表副标题优先使用已有摘要，否则使用网页描述或文本内容；折叠空白，
+最多显示 90 字符，悬停显示完整内容，不为列表逐条请求详情。
+右侧显示存档优先、缺标题、原网址不可用等影响辨认或操作的状态。
+链接标题按手动标题、网页标题、域名和路径回退；回退时明确标记缺标题，
+预览解释原因，不推断或生成真实标题。无效网址回退为“未命名网页”。
+摘要、描述和 favicon 属于可选字段，缺失不报警。
+预览默认关闭，使用原生详情面板；只在选中且开启预览时获取详情，
+使用明确标题区分内容、网页描述、摘要和笔记，并展示标签和完整网址。
 
-## List, filtering, ranking, and pagination
+列表使用收藏 ID 作为稳定身份；分页追加时保留有效选中项，
+新查询结果自动选择首项。移除来源后不再发生跨来源异步插入。
 
-Use native Raycast sections in order: tabs, Karakeep, history. Rows use all
-available list space; there is no five-row-per-section display cap or extra
-"more" result row. Each pageable source returns a bounded first batch in All.
-Filtering to one source enables its pagination where its API supports it.
-Batch sizes remain to be selected from API contracts and measurements.
+## 打开与偏好
 
-Section headers identify source and current-query count. Show exact counts only
-when known; otherwise show loaded count plus `+` when more exists. Loading and
-failure must not be represented as zero. Do not fetch every page for counts.
-The native source dropdown is accessible with Cmd-P and preserves input.
-Single-source views omit redundant section headers. Counts for inactive sources
-must not trigger extra retrieval or present an old query's count as current.
+回车打开 link 原网页，text 有 sourceUrl 时打开该网址，
+其他情况打开 Karakeep 详情。原始 URL 只允许 HTTP(S)。
+Cmd-K 中提供原网页、存档、详情、复制网址和默认打开目标设置。
 
-Tabs prioritize exact title/domain matches, then local matching quality; history
-prioritizes exact title/domain matches, then recency. Precise comparison rules
-need concrete fixtures before implementation. Karakeep preserves server order.
-Keep arrangement pure so future mixing can replace it. RRF is a candidate for a
-later measured experiment, not an initial dependency or user setting.
+设置存档优先前验证存档存在。偏好以实例根地址和收藏 ID 为键，
+存在本机 LocalStorage；不使用标签、不改 URL、不写服务器。
+打开存档前现取签名 URL；获取失败明确提示，不静默切换目标。
+仅在当前数据包含存档或已设置存档优先时提供存档操作，避免把未知状态
+当作存档存在；打开时再次查询详情确认资源。无存档时仍保留详情入口。
+临时故障不清除偏好。
+2026-10-11 实测：当前部署的签名链接匿名访问仍跳转到 Authelia，不能据此
+承诺绕过浏览器登录。扩展在浏览器中打开链接；代理鉴权行为由服务器维护。
 
-No cross-source deduplication, correlation, or repeated other-source badges.
-Duplicate URLs in different sections are independent results. History represents
-one row per URL. Do not introduce tab collapsing without a demonstrated need;
-separate tab identities matter for correct focus.
+## 生命周期、错误与架构
 
-Use stable source-prefixed entity IDs, not array positions. Preserve the selected
-entity during same-query updates where it remains valid. Visual scroll stability
-when an earlier section arrives still needs native UI verification.
+在命令进入时加载，支持手动刷新。没有后台轮询或自行模拟窗口恢复事件。
+区分未配置、加载中、失败和无结果；提供设置和刷新动作。
+首次搜索失败在列表内显示；同查询、同模式后续加载或刷新失败保留上次
+成功结果，并以 toast 提示 Cmd-R 重新加载。快照仅保留在当前命令内存中，
+不会跨查询或模式展示，也不继续失败的分页。
+打开设置后回到 Raycast 根界面，重新运行命令读取新偏好。
+打开或偏好设置失败使用 toast。
+手动刷新同时使所有旧详情失效，只重取开启预览的当前选中项。
+详情携带刷新版本；旧版本不覆盖刷新后的列表元数据，避免修复后的标题
+仍被旧预览遮蔽。不为未选中条目逐条请求详情。
 
-## Rows and preview
+依赖单向：命令及条目 → Karakeep 只读 I/O；命令及条目 →
+Raycast LocalStorage。I/O 不导入 UI，不添加来源注册表或额外状态库。
+搜索、详情和打开是独立流程，使用官方 usePromise 管理异步请求。
 
-Left: native site favicon when available, title or meaningful text description;
-URL when no usable title exists. Right: concise action information such as focus
-or saved version. Sections already identify sources; no repeated source icons.
-If mixing is later adopted, right-side source icons can become useful.
-
-Preview is off by default and toggled through an action with a verified shortcut.
-Use native list detail. Show full URL, existing description/summary/note/tags and
-relevant source metadata. Fetch missing detail only for the selected item while
-preview is open. No page-body fetching, large screenshot preloading, or signed
-URL generation during search/preview. Do not assign Cmd-Y solely by analogy with
-Quick Look; native Quick Look and list detail are different features.
-
-## Open actions and saved-version preference
-
-| Result | Default action |
-| --- | --- |
-| Chrome tab | Focus that specific tab |
-| History | Open URL in Chrome; selected-profile behavior requires verification |
-| Karakeep link | Open original URL |
-| Karakeep link with saved-version preference | Obtain fresh signed URL and open saved version |
-| Karakeep text with sourceUrl | Open sourceUrl |
-| Karakeep text without sourceUrl | Open Karakeep detail |
-| Other Karakeep types | Open Karakeep detail |
-
-Karakeep original URLs use the default browser. Browser actions must not treat
-issuing an open request as proof the destination loaded successfully.
-
-Enter executes the primary action. Cmd-K opens the native action menu, including
-applicable original URL, saved version, detail, copy URL, and preference actions.
-"Open saved version" is one-time; "Default to saved version" persists a choice.
-Verify an applicable archive before offering/accepting the latter. Restore-original
-action reverses it. No dedicated shortcut for modifying preference initially.
-Successful preference updates change row state silently.
-
-Store preference by Karakeep instance identity plus bookmark ID in Raycast local
-storage. Preserve original URL. No tag protocol, note duplication, replacement
-URL overlay, or permanent-dead-link classification. Preference is Mac-local and
-does not follow other clients. Do not store signed URLs; get one at open time.
-Preference remains set on temporary retrieval failure; show failure and alternatives
-instead of silently switching target. Separate tab results always focus their tab.
-
-Before focus, locate the tab by stable tab ID and resolve its current position.
-If closed, explain, refresh, and offer opening its URL as an explicit alternative.
-Do not silently create a tab. Exclude incognito windows by default.
-
-## Lifecycle, failures, and caching
-
-Let Raycast own page lifecycle and ephemeral query/filter/preview state. Read local
-sources on mount and offer manual refresh. No verified window-resume event exists
-in the researched implementation; do not simulate one with polling. Revalidate
-target existence on focus. Never start Chrome merely to enumerate tabs.
-
-Manual refresh applies to the selected source, or all three in All. Sources have
-independent pending/data/error state. A failed source does not remove others.
-Differentiate unavailable, permission denied, unconfigured, and empty results.
-Configuration/retry actions belong in UI, not I/O modules. Search failures remain
-in-view; action failures may notify. Success is silent; no automatic retry loop.
-
-Use usePromise without persistent candidate caching or a full local index. Start
-with each source's last successful response and request identity, not a multi-query
-TTL/LRU cache. Reuse only when identity still matches; manual refresh revalidates.
-Add broader command-lifetime caching only if measurements justify it. Old-query
-results never stand in for a new query. No signed URL caching.
-
-## Favicon
-
-Reuse browser capability: Chrome discovers, downloads, and updates site icons.
-Read its local Favicons database for history/tabs. Export only needed PNGs if
-Raycast requires files. No separate icon refresh/TTL service, HTML discovery,
-page JavaScript, or third-party favicon requests. Missing icons use a generic
-icon. Karakeep uses existing icon resources when access is verified.
-
-Icon work is asynchronous and never gates candidates, selection or opening.
-Snapshots/exports are runtime files, not repository artifacts. Correct database
-snapshot behavior during active writes must be validated, not inferred from one
-successful copy.
-
-## Architecture and dependency direction
-
-```text
-Command / rows / action menu
-    -> source query hooks -> Chrome / SQLite / Karakeep I/O
-    -> explicit open actions -> corresponding I/O
-    -> local preference operations -> Raycast LocalStorage
-    -> pure candidate presentation / matching / arrangement
-
-All may depend on plain types and configuration.
-Lower-level modules never import UI or higher-level orchestration.
-```
-
-Use three explicit sources, not a provider registry, class hierarchy, event bus,
-dependency injection container, or generic action engine. Thin source hooks own
-request state; top-level composition owns query/filter and combines presentation.
-Use Raycast usePromise where appropriate, with explicit execution and error policy.
-Do not add Redux, Zustand, TanStack Query, Algolia UI, RxJS or XState for this scope.
-
-Candidates share presentation fields but use a discriminated source type to
-retain tab ID, history identity, or bookmark ID. Do not use a universal object
-filled with optional fields. I/O receives explicit connection/profile parameters,
-returns plain data and errors, and passes cancellation signals to actual transport.
-No source-to-source imports; share a small SQLite helper only where justified.
-
-Use current stable Raycast API/utils and their supported Node/React toolchain;
-no old-version compatibility branches. Registry verification on 2026-10-10 found
-API 2.7.3 and utils 2.3.2; resolve again at implementation and lock the installed
-versions. Current CLI requires Node >=22.22.2.
-
-Prefer official executeSQL/useSQL before adding a SQLite dependency or snapshot
-layer. Its lock fallback copies the main file and does not guarantee pending WAL
-contents; verify current data visibility under Chrome writes before choosing it.
-An I/O adapter may use Raycast utility functions but never React/UI components.
-If useSQL is selected, handle permissionView at the hook/UI boundary.
-
-Each source hook alone owns its async state; command state must not duplicate it.
-usePromise already protects against superseded calls. Retain explicit result
-identity for the raw-input versus debounced-input gap without building another
-universal async state machine.
-
-Use List filtering=false for remote semantic results and throttle=false because
-only the remote source has explicit debounce. Do not stack native throttle with
-custom debounce. Use native common Refresh/Copy shortcuts where available, and
-do not persist source dropdown selection with storeValue.
-
-Store only essential state; derive sections, counts and primary-action labels.
-Search, detail and icon responses must be associated with their request identity.
-Pagination must validate source/query/cursor before appending. Cancellation is
-an optimization; response identity protects correctness.
-
-## Configuration and ownership
-
-Raycast Preferences: API host, password-type API key, Chrome profile path.
-Karakeep connection fields must be optional in the manifest so missing credentials
-do not block the whole command. Validate the pair when executing that source and
-provide a setup action. Use manifest-generated Preferences types and a native
-directory preference for the profile path, not a duplicate hand-written schema.
-Source configuration: timing, batch sizes, bounded cache parameters, shortcuts.
-Local storage: per-bookmark open preferences. Runtime IDs are not configuration.
-Correctness rules (obsolete response rejection, credential handling, focus target
-validation) are invariants, not switches users can disable.
-
-Maintain this extension in the parent dotfiles Git repository. No nested .git.
-Implementation will get scoped build/tests/lint following repository conventions.
-No commit, push, implementation or server modification is implied by design approval.
+Raycast Preferences 仅包含服务地址和密码类型 API 密钥。
+字段可选以允许进入命令查看设置提示；请求前验证配置。
+实现使用 API 2.7.3、utils 2.3.2，依赖版本记录在 lockfile。
+所有服务器操作只读；凭据、内容和签名 URL 不写入日志或版本库。
+扩展由父级 dotfiles Git 仓库管理，不创建嵌套仓库。

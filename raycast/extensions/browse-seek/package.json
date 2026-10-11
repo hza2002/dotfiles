@@ -1,0 +1,59 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "browse-seek",
+  "title": "BrowseSeek",
+  "description": "检索和打开 Karakeep 收藏内容",
+  "icon": "icon.png",
+  "author": "hza2002",
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity"
+  ],
+  "commands": [
+    {
+      "name": "search",
+      "title": "BrowseSeek",
+      "description": "搜索 Karakeep 收藏内容",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "apiUrl",
+      "type": "textfield",
+      "title": "Karakeep 服务地址",
+      "description": "服务根地址或 /api/v1 地址",
+      "required": false
+    },
+    {
+      "name": "apiKey",
+      "type": "password",
+      "title": "Karakeep API 密钥",
+      "description": "具有只读权限的用户 API 密钥",
+      "required": false
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "2.7.3",
+    "@raycast/utils": "2.3.2"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.10",
+    "eslint": "^10.0.0",
+    "prettier": "^3.5.3",
+    "react": "^19.0.0",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "test": "node --experimental-strip-types --test tests/*.test.*"
+  },
+  "type": "module"
+}
