@@ -1,5 +1,13 @@
+# Both slots are set so the reported light/dark mode always resolves to a flavor;
+# leaving one empty falls back to Yazi's built-in preset for that mode.
 [flavor]
-dark = "gruvbox-dark"
+dark  = "gruvbox-dark"
+light = "gruvbox-light"
+
+# The light flavor paints an opaque app background; keep it "reset" so the
+# terminal background (and its transparency) shows through, as it does in dark.
+[app]
+overall = { bg = "reset" }
 
 [icon]
 prepend_dirs = [
