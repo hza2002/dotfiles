@@ -5,7 +5,9 @@ font-size = 14
 # improves rendering on non-Apple external displays
 font-thicken = true
 
-theme = "Gruvbox Dark"
+# Follow the macOS appearance: Ghostty picks the branch, and (with window-theme
+# left at its default) the color scheme it reports to applications follows too.
+theme = light:Gruvbox Light,dark:Gruvbox Dark
 # Gruvbox expects bold text to use bright color variants (classic terminal behavior)
 bold-color = bright
 # Keep terminal chrome and explicitly colored TUI cells opaque; only the
