@@ -317,6 +317,25 @@ The optional overlay at `~/.config/server/config.json` only excludes or renames
 hosts and selects their tmux session. Host addresses, users, ports, and keys
 remain in `~/.ssh/config` and are not owned by this repository.
 
+## Agent Config
+
+The `agent-config` package links the unified cross-agent system prompt into
+place. The single source `agent-config/.agents/AGENTS.md` is a regular file;
+`~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and
+`~/.pi/agent/AGENTS.md` are Stow link chains that resolve to it, and Kimi Code
+reads `~/.agents/AGENTS.md` natively. Edit the source only — content changes
+propagate to every agent on its next session and need no re-stow.
+
+```bash
+stow --no-folding --target "$HOME" agent-config
+```
+
+Waza rule blocks live in the same file between `<!-- Waza <Name>: start -->` and
+`<!-- Waza <Name>: end -->` markers. Provider switching, authentication, and
+third-party skill updates stay with cc-switch; its maintenance entry is
+`~/.cc-switch/MAINTENANCE.md`, and the tracked `agent-config` skill maintains
+this layer.
+
 ## Validation
 
 Use the narrowest relevant check for each touched component, including when

@@ -26,3 +26,8 @@ Keep macOS-only behavior out of Linux and headless profiles.
 Use `.agents/skills/deploy-dotfiles` for a complete macOS, Ubuntu, Debian, or
 WSL2 initialization or migration. Read only its matching platform reference
 unless one request spans both platform families.
+
+Use `.agents/skills/agent-config` to maintain the cross-agent configuration
+stack: cc-switch providers, the unified system prompt and Waza rules, skills,
+and launch commands. Tracked skills live in `.agents/skills/`, mirrored in
+`.claude/skills/`.

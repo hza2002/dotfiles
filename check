@@ -69,7 +69,7 @@ LINUX_HOME="$CHECK_ROOT/stow-linux"
 TMUX_SOCKET="dotfiles-check-$$"
 FAILED=()
 
-COMMON_PACKAGES=(bat btop gnupg nvim starship tmux yazi zsh)
+COMMON_PACKAGES=(agent-config bat btop gnupg nvim starship tmux yazi zsh)
 MACOS_PACKAGES=(bin ghostty ideavim raycast sketchybar yabai "${COMMON_PACKAGES[@]}")
 AUTOMATION_PACKAGES=(chrome-icon)
 
@@ -207,7 +207,7 @@ EOF
           fi
           print -r -- ok
         ' </dev/null)
-      [[ "$output" == ok ]]
+      [[ "$output" == ok ]] || return 1
     done
   done
 }
@@ -240,19 +240,26 @@ check_json() {
 
 check_agent_skills() {
   local skill name link
-
-  [[ -L CLAUDE.md && -e CLAUDE.md && $(readlink CLAUDE.md) == AGENTS.md ]]
+  # Bare [[ ]] does not trip errexit under macOS bash 3.2, so every assertion
+  # here returns explicitly.
+  [[ -L CLAUDE.md && -e CLAUDE.md && $(readlink CLAUDE.md) == AGENTS.md ]] || return 1
 
   for skill in .agents/skills/*; do
-    [[ -f "$skill/SKILL.md" && -f "$skill/agents/openai.yaml" ]]
+    [[ -f "$skill/SKILL.md" && -f "$skill/agents/openai.yaml" ]] || return 1
     name=$(sed -n 's/^name: //p' "$skill/SKILL.md" | head -n 1)
-    [[ "$name" == "$(basename "$skill")" ]]
-    rg -q '^description: .+' "$skill/SKILL.md"
+    [[ "$name" == "$(basename "$skill")" ]] || return 1
+    rg -q '^description: .+' "$skill/SKILL.md" || return 1
   done
 
   for link in .claude/skills/*; do
-    [[ -L "$link" && -e "$link/SKILL.md" ]]
+    [[ -L "$link" && -e "$link/SKILL.md" ]] || return 1
   done
+
+  # agent-config: one real source file, three relative link chains into it.
+  [[ -f agent-config/.agents/AGENTS.md && ! -L agent-config/.agents/AGENTS.md ]] || return 1
+  [[ -L agent-config/.claude/CLAUDE.md && $(readlink agent-config/.claude/CLAUDE.md) == ../.agents/AGENTS.md ]] || return 1
+  [[ -L agent-config/.codex/AGENTS.md && $(readlink agent-config/.codex/AGENTS.md) == ../.agents/AGENTS.md ]] || return 1
+  [[ -L agent-config/.pi/agent/AGENTS.md && $(readlink agent-config/.pi/agent/AGENTS.md) == ../../.agents/AGENTS.md ]] || return 1
 }
 
 check_tmux() {

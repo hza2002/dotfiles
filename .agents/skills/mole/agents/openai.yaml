@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mole"
+  short_description: "Clean, uninstall and optimize macOS with the Mole CLI"
+  default_prompt: "Use $mole to clean caches, fully uninstall apps, or inspect disk usage on this Mac."
