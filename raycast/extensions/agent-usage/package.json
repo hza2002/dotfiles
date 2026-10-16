@@ -29,6 +29,26 @@
       ]
     }
   ],
+  "preferences": [
+    {
+      "name": "showCodex",
+      "type": "checkbox",
+      "title": "额度来源",
+      "label": "Codex",
+      "required": false,
+      "default": true,
+      "description": "打开后查询并显示 Codex 额度。"
+    },
+    {
+      "name": "showKimiCode",
+      "type": "checkbox",
+      "title": "",
+      "label": "Kimi Code",
+      "required": false,
+      "default": false,
+      "description": "打开后查询并显示 Kimi Code 额度；不订阅时保持关闭。"
+    }
+  ],
   "scripts": {
     "build": "ray build",
     "dev": "ray develop",

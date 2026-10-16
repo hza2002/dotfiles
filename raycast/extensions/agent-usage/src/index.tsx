@@ -1,4 +1,12 @@
-import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
+import {
+  Action,
+  ActionPanel,
+  Color,
+  getPreferenceValues,
+  Icon,
+  List,
+  openExtensionPreferences,
+} from "@raycast/api";
 import { useEffect, useRef, useState } from "react";
 import {
   codexView,
@@ -9,19 +17,24 @@ import {
 } from "./usage";
 import { kimiView, readKimiUsage } from "./kimi";
 
-// Each source owns its query and view; failures stay within its section.
+// Each source owns its query, its view and its on/off preference; failures
+// stay within its section. A new source adds one plan entry here and one
+// checkbox in the manifest sharing its preference name.
+const { showCodex, showKimiCode } = getPreferenceValues<Preferences>();
 const plans = [
   {
     id: "codex",
     title: "Codex",
+    enabled: showCodex,
     query: async () => codexView(await readUsage()),
   },
   {
     id: "kimi",
     title: "Kimi Code",
+    enabled: showKimiCode,
     query: async () => kimiView(await readKimiUsage()),
   },
-];
+].filter((plan) => plan.enabled);
 type Result = { view?: PlanView; error?: string };
 
 // Emphasis follows remaining quota: healthy, low, critical, unknown.
@@ -100,6 +113,22 @@ export default function Command() {
 
   return (
     <List navigationTitle="Agent Usage" isLoading={busy}>
+      {plans.length === 0 && (
+        <List.EmptyView
+          title="没有启用的额度来源"
+          description="到扩展设置里打开至少一个来源。"
+          icon={Icon.Gear}
+          actions={
+            <ActionPanel>
+              <Action
+                title="打开扩展设置"
+                icon={Icon.Gear}
+                onAction={openExtensionPreferences}
+              />
+            </ActionPanel>
+          }
+        />
+      )}
       {plans.map((plan) => {
         const result = results[plan.id];
         const view = result?.view;
