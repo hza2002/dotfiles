@@ -249,6 +249,7 @@ check_agent_skills() {
     name=$(sed -n 's/^name: //p' "$skill/SKILL.md" | head -n 1)
     [[ "$name" == "$(basename "$skill")" ]] || return 1
     rg -q '^description: .+' "$skill/SKILL.md" || return 1
+    [[ -L ".claude/skills/$name" && $(readlink ".claude/skills/$name") == "../../.agents/skills/$name" ]] || return 1
   done
 
   for link in .claude/skills/*; do

@@ -1,4 +1,4 @@
 interface:
   display_name: "Agent Config"
-  short_description: "Maintain cc-switch, instructions, skills, launch commands"
+  short_description: "Maintain cc-switch, instructions, skills, tools, launch commands"
   default_prompt: "Use $agent-config to inspect and maintain this machine's cross-agent configuration."
