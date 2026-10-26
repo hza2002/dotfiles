@@ -100,7 +100,9 @@ never track it in this repository.
   manuals into this skill.
 - **Self-authored skills** → this repository:
   `~/dotfiles/.agents/skills/<name>/SKILL.md` plus `agents/openai.yaml`, a
-  `~/dotfiles/.claude/skills/<name>` mirror link, then `./check repo`.
+  `~/dotfiles/.claude/skills/<name>` mirror link, then `./check repo`. Mole's
+  tracked upstream snapshot is refreshed by its own
+  `.agents/skills/mole/scripts/upstream.sh`, not cc-switch.
 - **Launch commands** → `zsh/.zshrc` in this repository; keep provider
   switching out of scripts (abbrs expand in interactive shells only).
 - **New machine** → the `deploy-dotfiles` skill.
