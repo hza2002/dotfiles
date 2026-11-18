@@ -49,6 +49,19 @@ l         ]     o !__./
       navigation = { enable_default_keybindings = false },
       resize = { enable_default_keybindings = false },
     },
+    config = function(_, opts)
+      -- The tmux fork reports "3.8-fork+<sha>"; keep only the leading x.y so
+      -- tmux.nvim's version parser accepts it.
+      local parse = require("tmux.version.parse")
+      local from = parse.from
+      parse.from = function(value)
+        if type(value) == "string" then
+          value = value:match("%d+%.%d+") or value
+        end
+        return from(value)
+      end
+      require("tmux").setup(opts)
+    end,
     -- stylua: ignore start
     keys = {
       { "<C-h>", function() require("tmux").move_left() end, mode = { "n", "i", "t" }, desc = "Go to left window/pane" },
