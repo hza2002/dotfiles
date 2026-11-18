@@ -45,6 +45,25 @@ never track it in this repository.
   active preset); `cc-switch prompts list -a codex` (expected: the single
   inactive safeguard — if none, run `cc-switch prompts import -a codex` and
   report the event). Claude's prompts table is intentionally empty.
+  The CLI and GUI share this database and each migrates it forward to its own
+  `SCHEMA_VERSION` on open, so only equal schema versions coexist. Run
+  `ccswitch-update-check` before commands that open the database; it is manual
+  and intentionally not in the `update` abbreviation. It reports installed and
+  latest versions plus the highest equal-schema pair. Both packages are pinned
+  in Homebrew; never upgrade one alone. When it reports a newer pair, run
+  `ccswitch-update-check --upgrade`, confirm, and let it upgrade and re-pin
+  both. It backs up the
+  database first and only runs when both targets are the latest versions in
+  their Homebrew taps; if the highest compatible pair needs an older desktop,
+  it reports that and waits rather than rebuilding the local tap. If an
+  upgrade fails midway and the two schemas differ, do not run either tool
+  until they match again; restore the printed backup if needed. The desktop
+  app may come from the local tap `ghot/pins` while the official cask is ahead
+  of the CLI; keep that tap until `--upgrade` switches back to the official
+  cask. Disable the app's own auto-update: it bypasses
+  brew pins. Never `brew uninstall --cask ... --zap` (it deletes
+  `~/.cc-switch`). If the database is newer than both tools, restore a
+  pre-migration backup from `~/.cc-switch/backups/`; do not downgrade schema.
 - Versions: `claude --version`, `codex --version`, `pi --version`, and the
   tool's own version command (e.g. `~/.local/share/lcu/current/bin/lcu --version`).
 - Instructions: for each of `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`,

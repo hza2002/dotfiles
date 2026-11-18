@@ -160,18 +160,44 @@ fi
 ########################## 🔼 ABBREVIATION 🔼 ###################
 
 ########################## 🔽 AI AGENT CLI 🔽 ###################
-# The CLIs run yolo by default. Codex prefixes switch the global provider before
-# launch, so plain `codex` resets it to Official — hence the second definition.
-# `dclaude` instead passes a per-session --settings file, leaving ~/.claude and
-# running Claude sessions untouched. Both need cc-switch: guarded by the tool.
+# The CLIs run yolo by default. Plain `codex` does not switch accounts.
+# codex-pro/plus/apple switch globally and restart the server, affecting its
+# clients; reconnecting does not guarantee interrupted work resumes.
+# Third-party Codex prefixes change live config, then launch independently.
+# Select an official account again before starting/restarting its server.
+# dclaude uses cc-switch's per-session settings without a global switch.
 abbr -S -f --quieter claude='claude --dangerously-skip-permissions'
 abbr -S -f --quieter codex='codex --dangerously-bypass-approvals-and-sandbox'
 if command -v cc-switch >/dev/null 2>&1; then
   abbr -S --quieter dclaude='cc-switch start claude DeepSeek -- --dangerously-skip-permissions'
-  for p in 'codex:OpenAI Official' 'kcodex:Kimi For Coding' 'dcodex:DeepSeek' 'rcodex:Rutaceae'; do
-    abbr -S -f --quieter "${p%%:*}=cc-switch --app codex provider switch \"${p#*:}\" && codex --dangerously-bypass-approvals-and-sandbox"
+  for p in 'codex-pro:OpenAI Pro' 'codex-plus:OpenAI Plus' 'codex-apple:OpenAI Apple'; do
+    abbr -S -f --quieter "${p%%:*}=cc-switch --app codex provider switch \"${p#*:}\" && command codex app-server daemon restart"
+  done
+  for p in 'dcodex:DeepSeek' 'rcodex:Rutaceae' 'hcodex:h3c'; do
+    abbr -S -f --quieter "${p%%:*}=cc-switch --app codex provider switch \"${p#*:}\" && codex --no-daemon --dangerously-bypass-approvals-and-sandbox"
   done
 fi
+# agent-bloom: Terminal themes for Claude Code / Codex. Bypass with `command claude`.
+# Glyph and light/dark detection are automatic (Ghostty is detected inside tmux).
+# Temporary observation: remove this export after the review.
+export AGENT_THEME_DEBUG=/tmp/agent-bloom.log
+_agent_bloom() {
+  local app=$1; shift
+  if (( $+commands[agent-bloom] )); then
+    # Pick one theme per launch; explicit options below can override it.
+    local -a themes
+    themes=("${(@f)$(command agent-bloom --list | command awk '/^[a-z][a-z0-9-]*  / {print $1}')}" )
+    local theme=huawei
+    if (( ${#themes} > 0 )) && [[ -n ${themes[1]} ]]; then
+      theme=${themes[RANDOM % ${#themes} + 1]}
+    fi
+    command agent-bloom --theme "$theme" --animation random "$app" "$@"
+    return
+  fi
+  command "$app" "$@"
+}
+claude() { _agent_bloom claude "$@"; }
+codex() { _agent_bloom codex "$@"; }
 ########################## 🔼 AI AGENT CLI 🔼 ###################
 
 ########################## 🔽 ALIAS 🔽 ##########################

@@ -336,6 +336,13 @@ third-party skill updates stay with cc-switch; its maintenance entry is
 `~/.cc-switch/MAINTENANCE.md`, and the tracked `agent-config` skill maintains
 this layer.
 
+The cc-switch CLI and desktop app share `~/.cc-switch/cc-switch.db`, and each
+migrates it forward to its own schema on open, so they coexist only at equal
+schema versions. Both Homebrew packages are pinned together; run
+`ccswitch-update-check` manually for the installed/latest versions and the
+highest coexistable pair, and `ccswitch-update-check --upgrade` to upgrade and
+re-pin both after confirmation.
+
 ## Validation
 
 Use the narrowest relevant check for each touched component, including when
