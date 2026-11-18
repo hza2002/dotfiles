@@ -1,0 +1,328 @@
+#!/bin/bash
+# tmux-send-at: macOS/Bash 3.2 frontend to Pueue 4.x and tmux 3.x.
+# Pueue owns scheduling, persistence, logs, and cancellation. This file owns
+# target identity and delivery. Keep user documentation here and in --help.
+set -u
+
+usage() {
+  cat <<'EOF'
+usage: tmux-send-at [options] TIME MESSAGE...
+
+Schedule literal text into an existing tmux pane using Pueue 4.x.
+Setup: brew install pueue; brew services start pueue
+Requires macOS BSD date, Bash 3.2+, and tmux 3.x. No Python/jq required.
+
+TIME (local timezone at submission):
+  HH:MM                  next occurrence at second 00, today or tomorrow
+  YYYY-MM-DD HH:MM[:SS]  explicit date (quote it); T separator also accepted
+  +90s  +5m  +1h30m      elapsed seconds from this invocation (d = 86400s)
+Missing seconds mean 00. Invalid dates and trailing text are rejected.
+Relative durations are decimal, at most 2147483647 seconds. Dates must be at
+or after the Unix epoch, with a four-digit year.
+Past explicit dates run as soon as possible. DST gaps are rejected; ambiguous
+local times use BSD date's choice, shown with UTC offset in the receipt.
+
+options (before TIME):
+  -t, --target TARGET    %pane_id or session:window.pane (default: $TMUX_PANE)
+      --no-enter         omit the additional Enter; does not neutralize text
+      --allow-newlines   allow CR/LF, which may submit lines immediately
+      --expect REGEX     POSIX extended regex on the visible pane after settle;
+                         a remaining match means the send may not have taken
+      --settle SEC       nonnegative integer seconds before checking (default 30)
+      --retry TIME       resend once only if the first check still matches;
+                         requires --expect, must not precede the first due time
+      --json             JSON receipt; place first to include all input errors
+  -h, --help             show help
+
+MESSAGE arguments are joined with single spaces; quote one argument for exact
+spacing. Text must be UTF-8. Empty text and ASCII controls/DEL are rejected except CR/LF when
+explicitly allowed. C-c is text, not Ctrl-C. NUL cannot be represented in argv.
+--no-enter does not permit newlines by itself. Text is never evaluated as shell.
+--retry uses the SAME invocation time as TIME, not the failed check's time.
+If the retry time has passed when the check finishes, retry immediately.
+Retries may duplicate an already accepted command. Capture failure never retries.
+
+Results and task management:
+  Submission returns a Pueue task ID. Exit 0 / scheduled means accepted, not
+  delivered. Due time is the earliest enqueue time, not an execution deadline.
+  pueue status --json         query tasks (also shows paused queues)
+  pueue log --json --full ID  get task result and complete delivery log
+  pueue wait ID               wait for completion; inspect log/status for result
+  pueue remove ID             cancel a pending task, or remove a finished task
+  pueue kill ID               terminate a running task; then inspect its log
+
+Each server/pane has a serial Pueue group. Checks and retry waits occupy that
+pane's group; other panes can run concurrently. Do not change its parallelism,
+force-start tasks, or move them between groups if you need this serialization.
+Groups are not automatically resumed, so a paused group stays paused.
+--foreground and --log were removed: use Pueue's wait/follow/log commands.
+PUEUE_CONFIG_PATH is honored by Pueue for an alternate daemon/configuration.
+
+JSON schema (submission and final worker line):
+  {"status":"scheduled|sent|still-matching|error", "task_id":number|null,
+   "target":"%id", "group":"...", "due":"ISO8601", "retry_due":"ISO8601|",
+   "attempts":number, "phase":"...", "verification":"...", "error":"..."}
+Worker task_id is null; correlate it using the enclosing Pueue task/log ID.
+Final worker exit: 0 sent, 1 still matching (even without retry), 2 input/target/
+transport/check failure. Caught HUP/INT/TERM: 129/130/143 with error=cancelled.
+Killed/crashed workers may have NO final line: inspect Pueue's task state too.
+Error codes and phases identify partial delivery; never blindly retry errors.
+
+The server and pane process identities are fixed at submission. A disappeared,
+restarted, dead, or mode-active pane fails closed. A different application in
+that same live pane cannot be detected reliably: keep the pane dedicated.
+Text and Enter are separate operations with a 1-second gap. Cancellation cannot
+undo input. sent means tmux accepted the keys, NOT application success; a regex
+check is only a screen heuristic. Other writers/users can still interleave input.
+Pueue handles sleep recovery/queue persistence; it does not wake the computer.
+Restarting Pueue may pause recovered queues. Never retarget recovered tasks to a
+new pane. Keep this executable at its submitted path until tasks finish.
+Messages/environment are stored by Pueue; treat its task history as private.
+
+examples:
+  tmux-send-at --json -t %407 +10m continue
+  tmux-send-at --json -t %407 --expect 'hit your usage limit' --settle 45 \
+      --retry +6m +2m continue
+  tmux-send-at --json -t ntu:1.2 --no-enter '2026-12-01 09:00' 'draft text'
+  tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_index}.#{pane_index}'
+EOF
+}
+
+json=0 task_id=null pane= group= due= retry_due= attempts=0
+phase=input verification=not-requested
+
+json_string() {
+  local s=$1 c n i LC_ALL=C
+  printf '"'
+  for ((i=0; i<${#s}; i++)); do
+    c=${s:i:1}
+    case "$c" in
+      '"') printf '\\"' ;;
+      '\') printf '\\\\' ;;
+      *) printf -v n '%d' "'$c"; n=$((n & 255))
+         if [ "$n" -lt 32 ]; then printf '\\u%04x' "$n"; else printf '%s' "$c"; fi ;;
+    esac
+  done
+  printf '"'
+}
+
+result() {
+  [ "$json" -eq 1 ] || return 0
+  printf '{"status":"%s","task_id":%s,"target":' "$1" "$task_id"
+  json_string "$pane"; printf ',"group":'; json_string "$group"
+  printf ',"due":'; json_string "$due"; printf ',"retry_due":'; json_string "$retry_due"
+  printf ',"attempts":%s,"phase":' "$attempts"; json_string "$phase"
+  printf ',"verification":'; json_string "$verification"
+  printf ',"error":'; json_string "${2:-}"; printf '}\n'
+}
+
+fail() {
+  printf 'tmux-send-at: %s (%s)\n' "$1" "${2:-$1}" >&2
+  result error "$1"
+  exit "${3:-2}"
+}
+
+# Bound before doing arithmetic; decimal conversion must not interpret octal.
+uint() {
+  local s=$1
+  [[ $s =~ ^[0-9]+$ ]] || return 1
+  while [ "${#s}" -gt 1 ] && [ "${s:0:1}" = 0 ]; do s=${s:1}; done
+  [ "${#s}" -le 10 ] || return 1
+  s=$((10#$s))
+  [ "$s" -le 2147483647 ] || return 1
+  printf '%s\n' "$s"
+}
+
+calendar_epoch() {
+  local s=$1 t
+  t=$(/bin/date -j -f '%Y-%m-%d %H:%M:%S' "$s" +%s 2>/dev/null) || return 1
+  [ "$(/bin/date -r "$t" '+%Y-%m-%d %H:%M:%S')" = "$s" ] || return 1
+  [ "$t" -ge 0 ] || return 1
+  printf '%s\n' "$t"
+}
+
+to_epoch() {
+  local s=$1 rest n unit total=0 mult t day
+  case "$s" in
+    +*) rest=${s#+}; [ -n "$rest" ] || return 1
+        while [ -n "$rest" ]; do
+          [[ $rest =~ ^([0-9]+)([smhd])(.*)$ ]] || return 1
+          n=${BASH_REMATCH[1]} unit=${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+          n=$(uint "$n") || return 1
+          case "$unit" in s) mult=1;; m) mult=60;; h) mult=3600;; d) mult=86400;; esac
+          [ "$n" -le "$(((2147483647-total)/mult))" ] || return 1
+          total=$((total+n*mult))
+        done
+        printf '%s\n' "$((now+total))" ;;
+    [0-9][0-9]:[0-9][0-9])
+        day=$(/bin/date -r "$now" +%F) || return 1
+        t=$(calendar_epoch "$day $s:00") || return 1
+        if [ "$t" -le "$now" ]; then
+          day=$(/bin/date -r "$now" -v+1d +%F) || return 1
+          t=$(calendar_epoch "$day $s:00") || return 1
+        fi
+        printf '%s\n' "$t" ;;
+    *) s=${s/T/ }
+       [[ $s =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}(:[0-9]{2})?$ ]] || return 1
+       [ "${#s}" -ne 16 ] || s=$s:00
+       calendar_epoch "$s" ;;
+  esac
+}
+
+iso_time() { /bin/date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ'; }
+
+# tmux's argv parser removes one backslash before a trailing semicolon.
+tmux_arg() { case "$1" in *';') printf '%s\\;' "${1%;}";; *) printf '%s' "$1";; esac; }
+
+check_target() {
+  local actual
+  actual=$("$tmux_bin" -S "$socket" display-message -p -t "$pane" \
+    '#{pid}:#{start_time}:#{pane_pid}:#{pane_dead}:#{pane_in_mode}' 2>/dev/null) ||
+    fail target-unavailable
+  [ "$actual" = "$identity" ] || fail target-changed-or-in-mode
+}
+
+wait_until() {
+  local remaining
+  while :; do
+    remaining=$(($1 - $(/bin/date +%s)))
+    [ "$remaining" -gt 0 ] || break
+    [ "$remaining" -le 1 ] || remaining=1
+    sleep "$remaining" || fail wait-failed
+  done
+}
+
+deliver() {
+  local screen rc wire
+  attempts=$((attempts+1)); phase=text
+  check_target
+  wire=$(tmux_arg "$message"; printf '.')
+  wire=${wire%.}
+  "$tmux_bin" -S "$socket" send-keys -t "$pane" -l -- "$wire" || fail text-send-failed
+  if [ "$enter" -eq 1 ]; then
+    phase=enter
+    sleep 1 || fail wait-failed
+    check_target
+    "$tmux_bin" -S "$socket" send-keys -t "$pane" Enter || fail enter-send-failed
+  fi
+  [ -n "$expect" ] || return 0
+  phase=settle verification=pending
+  wait_until "$(($(/bin/date +%s)+settle))"
+  phase=check
+  check_target
+  screen=$("$tmux_bin" -S "$socket" capture-pane -p -t "$pane") || fail capture-failed
+  printf '%s\n' "$screen" | /usr/bin/grep -Eq -- "$expect"
+  rc=$?
+  case "$rc" in
+    0) verification=still-matching; return 1 ;;
+    1) verification=not-matching; return 0 ;;
+    *) verification=error; fail regex-check-failed ;;
+  esac
+}
+
+# Private, versioned argv protocol. Only the public path schedules a Pueue task.
+if [ "${1:-}" = --_deliver-v1 ]; then
+  json=1
+  [ "$#" -eq 12 ] || fail invalid-worker-arguments
+  shift
+  tmux_bin=$1 socket=$2 identity=$3 pane=$4 epoch=$5 retry_epoch=$6
+  enter=$7 settle=$8 expect=$9; shift 9
+  message=$1 group=$2
+  due=$(iso_time "$epoch") || fail invalid-worker-time
+  [ -z "$retry_epoch" ] || retry_due=$(iso_time "$retry_epoch") || fail invalid-worker-time
+  trap 'fail cancelled HUP 129' HUP
+  trap 'fail cancelled INT 130' INT
+  trap 'fail cancelled TERM 143' TERM
+  phase=delivery
+  deliver; rc=$?
+  if [ "$rc" -eq 1 ] && [ -n "$retry_epoch" ]; then
+    phase=retry-wait
+    wait_until "$retry_epoch"
+    deliver; rc=$?
+  fi
+  phase=done
+  if [ "$rc" -eq 0 ]; then result sent; else result still-matching; fi
+  exit "$rc"
+fi
+
+target=${TMUX_PANE:-} enter=1 allow_newlines=0 expect= retry_spec= settle=30
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --json) json=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --no-enter) enter=0; shift ;;
+    --allow-newlines) allow_newlines=1; shift ;;
+    -t|--target|--expect|--retry|--settle)
+      [ "$#" -ge 2 ] || fail missing-option-value "$1"
+      case "$1" in
+        -t|--target) target=$2;; --expect) expect=$2; [ -n "$expect" ] || fail empty-regex;;
+        --retry) retry_spec=$2; [ -n "$retry_spec" ] || fail empty-retry;; --settle) settle=$2;;
+      esac; shift 2 ;;
+    -f|--foreground|-l|--log) fail removed-option 'use pueue wait/follow/log ID' ;;
+    --) shift; break ;;
+    -*) fail unknown-option "$1" ;;
+    *) break ;;
+  esac
+done
+[ "$#" -ge 2 ] || fail missing-time-or-message 'see --help'
+at_spec=$1; shift
+message=$*
+[ -n "$message" ] || fail empty-message
+printf '%s' "$message" | /usr/bin/iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || fail invalid-utf8
+[ -n "$target" ] || fail missing-target 'pass --target or run inside tmux'
+settle=$(uint "$settle") || fail invalid-settle
+# Scan bytes only for ASCII controls, preserving all other text bytes.
+checked=$message
+if [ "$allow_newlines" -eq 1 ]; then checked=${checked//$'\r'/}; checked=${checked//$'\n'/}; fi
+if printf '%s' "$checked" | LC_ALL=C /usr/bin/grep -q '[[:cntrl:]]'; then fail control-character; fi
+# grep treats LF as a separator, not as a character in a line.
+if [ "$allow_newlines" -eq 0 ] && [[ $message = *$'\n'* ]]; then fail control-character; fi
+if [ -n "$expect" ]; then
+  printf '' | /usr/bin/grep -Eq -- "$expect" 2>/dev/null
+  rc=$?; [ "$rc" -le 1 ] || fail invalid-regex
+fi
+[ -z "$retry_spec" ] || [ -n "$expect" ] || fail retry-requires-expect
+now=$(/bin/date +%s) || fail clock-failed
+epoch=$(to_epoch "$at_spec") || fail invalid-time "$at_spec"
+due=$(iso_time "$epoch") || fail invalid-time
+retry_epoch=
+if [ -n "$retry_spec" ]; then
+  retry_epoch=$(to_epoch "$retry_spec") || fail invalid-retry-time "$retry_spec"
+  [ "$retry_epoch" -ge "$epoch" ] || fail retry-precedes-due
+  retry_due=$(iso_time "$retry_epoch") || fail invalid-retry-time
+fi
+
+phase=target
+tmux_bin=$(type -P tmux) || fail missing-tmux
+pueue_bin=$(type -P pueue) || fail missing-pueue 'brew install pueue'
+tmux_bin=$(cd -- "$(dirname -- "$tmux_bin")" && printf '%s/%s' "$PWD" "${tmux_bin##*/}") || fail missing-tmux
+self=$(cd -- "$(dirname -- "$0")" && printf '%s/%s' "$PWD" "${0##*/}") || fail self-path
+# Resolve the selector once; thereafter use only the pinned socket and pane ID.
+selector=$(tmux_arg "$target")
+snapshot=$("$tmux_bin" display-message -p -t "$selector" \
+  '#{pane_id}|#{pid}:#{start_time}:#{pane_pid}:#{pane_dead}:#{pane_in_mode}' 2>/dev/null) || fail target-unavailable
+pane=${snapshot%%|*} identity=${snapshot#*|}
+[[ $pane =~ ^%[0-9]+$ ]] || fail target-unavailable
+socket=$("$tmux_bin" display-message -p -t "$pane" '#{socket_path}') || fail target-unavailable
+[[ $identity =~ ^[0-9]+:[0-9]+:[0-9]+:0:0$ ]] || fail target-dead-or-in-mode
+check_target
+server=${identity%:*:*:*}
+group=tmux-send-at-${server//:/-}-${pane#%}
+phase=schedule
+# One serial group per pane; do not unpause or reconfigure an existing group.
+if ! "$pueue_bin" group add --parallel 1 "$group" >/dev/null 2>&1; then
+  groups=$("$pueue_bin" group --json) || fail pueue-unavailable 'start pueued or brew services start pueue'
+  printf '%s\n' "$groups" | /usr/bin/grep -Eq "\"$group\"[[:space:]]*:" || fail pueue-group-failed
+fi
+# --escape preserves argv across Pueue's shell; never concatenate a command.
+task_id=$("$pueue_bin" add --escape --print-task-id --group "$group" \
+  --label "tmux-send-at $pane" --delay "$due" --working-directory / -- \
+  /bin/bash "$self" --_deliver-v1 "$tmux_bin" "$socket" "$identity" "$pane" \
+  "$epoch" "$retry_epoch" "$enter" "$settle" "$expect" "$message" "$group") || {
+    task_id=null; fail pueue-submit-failed 'acceptance unknown; inspect pueue status before resubmitting'
+  }
+[[ $task_id =~ ^[0-9]+$ ]] || { task_id=null; fail invalid-pueue-receipt; }
+result scheduled
+if [ "$json" -eq 0 ]; then
+  printf 'scheduled task %s for %s into %s; pueue log --full %s\n' "$task_id" "$due" "$pane" "$task_id"
+fi
