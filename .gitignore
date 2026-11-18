@@ -8,4 +8,6 @@ yazi/.config/yazi/plugins
 HANDOFF.md
 sketchybar/.config/sketchybar/helper/helper
 sketchybar/.config/sketchybar/plugins/icon_map.sh
+
+/bin/.local/lib/agent-theme/
 .agents/skills/mole/references/upstream/.update.*/
