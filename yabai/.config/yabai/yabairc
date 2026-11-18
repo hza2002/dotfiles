@@ -54,6 +54,7 @@ no_transparent_apps=(
   "Google Chrome"
   "Ghostty"
   "IINA"
+  "Microsoft Edge"
   "Microsoft PowerPoint"
   "Microsoft Word"
   "PDF Expert"
