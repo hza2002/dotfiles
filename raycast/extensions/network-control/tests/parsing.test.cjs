@@ -135,3 +135,42 @@ test("Mihomo responses have a byte limit", async () => {
     },
   );
 });
+
+test("socket discovery skips missing and unresponsive sockets", async () => {
+  const { selectSocketPath } = await import("../src/mihomo.ts");
+  await withSocketServer(
+    (_request, response) => {
+      response.writeHead(500);
+      response.end();
+    },
+    async (unresponsive) => {
+      await withSocketServer(
+        (_request, response) => {
+          response.writeHead(200, { "Content-Type": "application/json" });
+          response.end('{"version":"test"}');
+        },
+        async (live) => {
+          const selected = await selectSocketPath([
+            `${unresponsive}.missing`,
+            unresponsive,
+            live,
+          ]);
+          assert.equal(selected, live);
+        },
+      );
+    },
+  );
+});
+
+test("socket discovery fails when no controller answers", async () => {
+  const { selectSocketPath } = await import("../src/mihomo.ts");
+  const directory = await mkdtemp(join(tmpdir(), "network-control-test."));
+  try {
+    await assert.rejects(
+      selectSocketPath([join(directory, "missing.sock")]),
+      /Clash Verge is unavailable/,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

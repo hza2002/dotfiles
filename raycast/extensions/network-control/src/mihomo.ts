@@ -1,11 +1,14 @@
+import { statSync } from "node:fs";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { RouteChoice, RouteStatus } from "./types";
 
-const SOCKET_PATH = "/tmp/verge/verge-mihomo.sock";
 const MAX_CHAIN_DEPTH = 12;
 const LATENCY_TEST_TIMEOUT = 5_000;
 const LATENCY_TEST_URL = "https://www.gstatic.com/generate_204";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const SOCKET_PROBE_TIMEOUT = 800;
 const ROUTES = [
   { id: "default", title: "Default", group: "节点选择" },
   { id: "ai", title: "AI", group: "境外AI" },
@@ -36,10 +39,10 @@ export class MihomoError extends Error {
 
 export function requestJson<T>(
   path: string,
-  method = "GET",
-  body?: unknown,
-  timeout = 2_500,
-  socketPath = SOCKET_PATH,
+  method: string,
+  body: unknown,
+  timeout: number,
+  socketPath: string,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -108,12 +111,81 @@ export function requestJson<T>(
   });
 }
 
+function socketCandidates(): string[] {
+  const candidates: string[] = [];
+  const uid = process.getuid?.();
+  if (uid !== undefined) {
+    candidates.push(
+      `/var/run/clash-verge-service/users/${uid}/verge-mihomo.sock`,
+    );
+  }
+  candidates.push(join(tmpdir(), "verge-mihomo.sock"));
+  candidates.push("/tmp/verge/verge-mihomo.sock");
+  return candidates;
+}
+
+function isSocket(path: string): boolean {
+  try {
+    return statSync(path).isSocket();
+  } catch {
+    return false;
+  }
+}
+
+export async function selectSocketPath(
+  candidates: readonly string[] = socketCandidates(),
+): Promise<string> {
+  for (const candidate of candidates) {
+    if (!isSocket(candidate)) continue;
+    try {
+      await requestJson(
+        "/version",
+        "GET",
+        undefined,
+        SOCKET_PROBE_TIMEOUT,
+        candidate,
+      );
+      return candidate;
+    } catch {
+      // The socket exists but is not serving; try the next one.
+    }
+  }
+  throw new MihomoError("Clash Verge is unavailable.");
+}
+
+let socketPathPromise: Promise<string> | undefined;
+
+async function controllerSocketPath(): Promise<string> {
+  socketPathPromise ??= selectSocketPath();
+  try {
+    return await socketPathPromise;
+  } catch (error) {
+    socketPathPromise = undefined;
+    throw error;
+  }
+}
+
+async function requestController<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  timeout = 2_500,
+): Promise<T> {
+  const socketPath = await controllerSocketPath();
+  try {
+    return await requestJson<T>(path, method, body, timeout, socketPath);
+  } catch (error) {
+    if (!isSocket(socketPath)) socketPathPromise = undefined;
+    throw error;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function getProxies(): Promise<Record<string, MihomoProxy>> {
-  const response = await requestJson<ProxiesResponse>("/proxies");
+  const response = await requestController<ProxiesResponse>("/proxies");
   if (
     !response ||
     typeof response.proxies !== "object" ||
@@ -228,7 +300,7 @@ export async function testRouteLatency(
     timeout: String(LATENCY_TEST_TIMEOUT),
     expected: "204",
   });
-  const response = await requestJson<unknown>(
+  const response = await requestController<unknown>(
     `/group/${encodeURIComponent(groupName)}/delay?${query}`,
     "GET",
     undefined,
@@ -268,9 +340,11 @@ export async function switchRoute(
     );
   }
 
-  await requestJson<void>(`/proxies/${encodeURIComponent(groupName)}`, "PUT", {
-    name: choice,
-  });
+  await requestController<void>(
+    `/proxies/${encodeURIComponent(groupName)}`,
+    "PUT",
+    { name: choice },
+  );
 
   const after = await getProxies();
   if (after[groupName]?.now !== choice)
