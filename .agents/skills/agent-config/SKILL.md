@@ -1,6 +1,7 @@
 ---
 name: agent-config
-description: Maintains this machine's cross-agent configuration stack: cc-switch providers, authentication and app config; the unified system prompt and Waza rule blocks at ~/.agents/AGENTS.md; the instruction links for Claude Code, Codex, and Pi, plus Kimi Code's native read of the same file; third-party skill updates through cc-switch; third-party agent tools such as MCP servers, plugins, and hooks; self-authored skills tracked in this repository; and the zsh launch abbreviations. Use when asked to switch or repair providers, edit the system prompt or rules, install, update, or remove skills or agent tools, inspect tool state, adjust launch commands, or diagnose agent configuration drift (维护、更新、排查 cc-switch / 供应商切换 / 系统提示词 / rules / skills / agent 工具 / MCP / 启动命令). Not for unrelated dotfiles packages, Claude Code harness internals, or machine bootstrap — use deploy-dotfiles for a new machine.
+description: >-
+  Maintains this machine's cross-agent configuration stack: cc-switch providers, authentication and app config; the unified system prompt and Waza rule blocks at ~/.agents/AGENTS.md; the instruction links for Claude Code, Codex, and Pi, plus Kimi Code's native read of the same file; third-party skill updates through cc-switch; third-party agent tools such as MCP servers, plugins, and hooks; self-authored skills tracked in this repository; and the zsh launch abbreviations. Use when asked to switch or repair providers, edit the system prompt or rules, install, update, or remove skills or agent tools, inspect tool state, adjust launch commands, or diagnose agent configuration drift (维护、更新、排查 cc-switch / 供应商切换 / 系统提示词 / rules / skills / agent 工具 / MCP / 启动命令). Not for unrelated dotfiles packages, Claude Code harness internals, or machine bootstrap — use deploy-dotfiles for a new machine.
 ---
 
 # Agent Config
@@ -124,6 +125,17 @@ never track it in this repository.
   `.agents/skills/mole/scripts/upstream.sh`, not cc-switch.
 - **Launch commands** → `zsh/.zshrc` in this repository; keep provider
   switching out of scripts (abbrs expand in interactive shells only).
+  Prefer native cc-switch commands over extracting credentials or generating
+  custom provider profiles. Distinguish global `provider switch` from
+  per-launch `start`; check each app's implementation before assuming shared
+  history, common settings, hooks, or authentication behave alike.
+  For Codex, changing live files does not establish which account a running
+  server uses. Treat official-account changes as global to clients sharing
+  that server; restarting it may interrupt work, and reconnecting is not proof
+  that a task continued. `--no-daemon` changes execution mode, not credential
+  isolation. Confirm the source session has stopped before cross-provider
+  resume. Keep machine-specific launch policy and verification limits in
+  `~/.cc-switch/MAINTENANCE.md`.
 - **New machine** → the `deploy-dotfiles` skill.
 
 ## Change protocol
