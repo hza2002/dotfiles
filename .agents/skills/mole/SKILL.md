@@ -92,7 +92,11 @@ available update; for a destructive task, settle the update decision first.
    makes user-level cleanup recoverable. User-level Mole removals (`mo clean`
    user-level, `mo purge`, `mo installer`, optimize cache tasks) call bare `rm`
    and land in `~/.Trash`; `mo uninstall` and `mo slim` also route user-level
-   files to Trash by design. Mole's own Trash-emptying step is a no-op here.
+   files to Trash by design. Mole's own Trash-emptying step is a no-op here and
+   iterates every entry through the shim, so it stalls on a large Trash.
+   `~/.config/mole/whitelist` includes `~/.Trash` so `mo clean` skips that step;
+   keep the entry and restore it if a Mole upgrade resets the file. Empty the
+   Trash through Finder instead.
    System-level cleanup is different: when a sudo session is cached, `mo clean`
    runs `sudo -n rm -rf` / `/bin/rm` and deletes system files permanently,
    bypassing the shim. `mo uninstall --permanent` is mixed: user-level leftovers
