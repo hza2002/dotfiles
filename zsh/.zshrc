@@ -44,6 +44,26 @@ source $ZSH/oh-my-zsh.sh
 typeset -U fpath
 ########################## 🔼 OH MY ZSH 🔼 #####################
 
+########################## 🔽 ZSH-ABBR GUARD 🔽 ################
+# zsh-abbr 6.5.2 (889f477, https://github.com/olets/zsh-abbr) pushes a
+# job-queue entry only for non-session abbreviations (zsh-abbr.zsh:1123) but
+# pops unconditionally (1137). For `abbr -S`, the empty job id reaches
+# zsh-job-queue/zsh-job-queue.zsh:100 as `rm -rf $job_queue_tmpdir/$job_id`, so
+# every session abbreviation removes the whole queue directory at startup.
+# Skip only those empty pops; real pushes and pops still go through. Remove
+# this wrapper once upstream guards the empty id.
+if (( $+functions[job-queue__zsh-abbr] )); then
+  functions[_zsh_abbr_job_queue_original]=$functions[job-queue__zsh-abbr]
+  function job-queue__zsh-abbr() {
+    emulate -L zsh
+    if [[ $1 == pop && -z ${3:-} ]]; then
+      return 0
+    fi
+    _zsh_abbr_job_queue_original "$@"
+  }
+fi
+########################## 🔼 ZSH-ABBR GUARD 🔼 ################
+
 ########################## 🔽 BIND KEY 🔽 ######################
 function bindkey_zsh_vim() { bindkey -M vicmd $1 $2 && bindkey -M viins $1 $2 }
 bindkey_zsh_vim "\e[A" history-substring-search-up # zsh-history-substring-search: Up arrow
@@ -159,7 +179,7 @@ alias c='printf "\e[H\e[2J"' # Sends control characters Esc-C to the console whi
 if [[ "$ZSH_OS" == "Linux" ]]; then # Ubuntu/Linux settings
   alias rm='trash-put' # Don't ask. Asking is a lesson learned in blood and tears.
 elif [[ "$ZSH_OS" == "Darwin" ]]; then # macOS settings
-  alias rm="$HOMEBREW_PREFIX/opt/macos-trash/bin/trash" # Don't ask. Asking is a lesson learned in blood and tears.
+  alias rm="$HOME/.local/bin/rm" # Trash shim; keeps -rf semantics. Don't ask.
 fi
 ########################## 🔼 ALIAS 🔼 ##########################
 

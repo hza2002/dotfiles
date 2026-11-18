@@ -1,0 +1,81 @@
+#!/bin/bash
+# rm -> Trash shim. ~/.local/bin precedes /bin in PATH, so any process that
+# resolves `rm` via PATH moves files to the Trash instead of deleting them.
+# The real rm remains at /bin/rm. The Bin Stow package is macOS-only; on any
+# other OS this file behaves like /bin/rm.
+#
+# Internal exception: zsh startup removes regenerable tool state that must not
+# spend a Trash round-trip per shell:
+#   - Oh My Zsh compdump lock/old files (oh-my-zsh.sh:151-153)
+#   - Oh My Zsh update lock (tools/check_for_upgrade.sh:172)
+#   - zsh-abbr job queue entries (zsh-job-queue/zsh-job-queue.zsh:100)
+# Those paths use /bin/rm. Everything else, including agent and script
+# removals, still goes to the Trash.
+set -u
+
+if [[ ${OSTYPE:-} != darwin* ]]; then
+  exec /bin/rm "$@"
+fi
+
+TRASH=/usr/bin/trash
+if [[ ! -x $TRASH ]]; then
+  echo "rm: $TRASH not found; refusing to delete (use /bin/rm if you really mean it)" >&2
+  exit 1
+fi
+
+# Keep this list limited to regenerable tool-owned artifacts. Never add user
+# documents, project paths, or general cache directories here.
+zsh_dir=${ZSH:-$HOME/.oh-my-zsh}
+zsh_dir=${zsh_dir%/}
+job_root=${TMPDIR:-/tmp}
+job_root=${job_root%/}/zsh-job-queue
+
+no_more_flags=0
+saw_operand=0
+all_internal=1
+for a in "$@"; do
+  if [ "$no_more_flags" -eq 0 ]; then
+    case $a in
+      --) no_more_flags=1; continue ;;
+      -*) continue ;;
+    esac
+  fi
+  saw_operand=1
+  case $a in
+    "$zsh_dir"/cache/.zcompdump-*|"$zsh_dir"/log/update.lock|"$job_root"/*) ;;
+    *) all_internal=0; break ;;
+  esac
+done
+if [ "$saw_operand" -eq 1 ] && [ "$all_internal" -eq 1 ]; then
+  exec /bin/rm "$@"
+fi
+
+force=0
+no_more_flags=0
+args=()
+for a in "$@"; do
+  if [ "$no_more_flags" -eq 1 ]; then
+    args+=("$a")
+    continue
+  fi
+  case $a in
+    --)        no_more_flags=1 ;;
+    -h|--help) exec "$TRASH" --help ;;
+    --version) printf 'rm shim -> %s\n' "$TRASH"; exit 0 ;;
+    -*f*)      force=1 ;;  # rm -f: tolerate missing operands
+    -*)        ;;          # other rm flags (-r -v -d ...) have no trash equivalent
+    *)
+      if [ "$force" -eq 1 ] && [ ! -e "$a" ] && [ ! -L "$a" ]; then
+        continue
+      fi
+      args+=("$a")
+      ;;
+  esac
+done
+
+if [ ${#args[@]} -eq 0 ]; then
+  [ "$force" -eq 1 ] && exit 0
+  echo "rm: missing operand (rm is mapped to trash; real rm is /bin/rm)" >&2
+  exit 1
+fi
+exec "$TRASH" "${args[@]}"
