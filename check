@@ -13,6 +13,7 @@ usage() {
     '  sketchybar [test]        All SketchyBar tests, or one test file stem' \
     '                           volume runs volume_device + plugin_boundaries' \
     '  tmux [startup|copy-mode] All tmux checks, or one runtime check' \
+    '  cx-cli                   Codex quota and switching CLI' \
     '  zsh                      Zsh syntax and startup contract' \
     '  ghostty                  Ghostty configuration' \
     '  automation [chrome-icon] Automation installer and plist checks' \
@@ -46,7 +47,7 @@ case "$COMPONENT:$SELECTOR" in
     fi
     ;;
   tmux:|tmux:startup|tmux:copy-mode) SCOPE=tmux ;;
-  zsh:|ghostty:) SCOPE=$COMPONENT ;;
+  cx-cli:|zsh:|ghostty:) SCOPE=$COMPONENT ;;
   automation:|automation:chrome-icon) SCOPE=automation ;;
   raycast:*)
     SCOPE=raycast
@@ -69,7 +70,7 @@ LINUX_HOME="$CHECK_ROOT/stow-linux"
 TMUX_SOCKET="dotfiles-check-$$"
 FAILED=()
 
-COMMON_PACKAGES=(agent-config bat btop gnupg nvim starship tmux yazi zsh)
+COMMON_PACKAGES=(agent-config bat btop cx-cli gnupg nvim starship tmux yazi zsh)
 MACOS_PACKAGES=(bin ghostty ideavim raycast sketchybar yabai "${COMMON_PACKAGES[@]}")
 AUTOMATION_PACKAGES=(chrome-icon)
 
@@ -131,7 +132,8 @@ check_shell_syntax() {
   require rg
   if [[ "$scope" = . || "$scope" = zsh ]]; then
     require zsh
-    for file in zsh/.zshenv zsh/.zprofile zsh/.zshrc zsh/.config/fzf/fzfrc.sh; do
+    for file in zsh/.zshenv zsh/.zprofile zsh/.zshrc \
+      zsh/.config/fzf/fzfrc.sh zsh/.config/zsh/cc-switch.zsh; do
       zsh -n "$file"
     done
   fi
@@ -201,6 +203,7 @@ EOF
           fi
           if [[ -o interactive ]]; then
             (( ! ${+GPG_TTY} ))
+            (( ! ${+functions[cx]} && ! ${+functions[cxs]} ))
           else
             (( ! ${+aliases[rm]} && ! ${+functions[y]} ))
             (( ${path[(Ie)$HOME/.jenv/shims]} > 0 ))
@@ -380,6 +383,7 @@ check_sketchybar() {
 check_component() {
   local component=$1 selector=${2:-} extension_dir
   case "$component" in
+    cx-cli) run "Codex account CLI" python3 tests/cx_test.py; return ;;
     zsh) run "Zsh startup contract" check_zsh_startup; return ;;
     tmux)
       require tmux
@@ -423,7 +427,7 @@ case "$COMPONENT" in
   all|repo)
     check_repository
     if [[ "$COMPONENT" = all ]]; then
-      for component in zsh tmux automation ghostty sketchybar raycast; do
+      for component in cx-cli zsh tmux automation ghostty sketchybar raycast; do
         check_component "$component"
       done
     fi

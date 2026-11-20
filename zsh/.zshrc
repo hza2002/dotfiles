@@ -161,22 +161,10 @@ fi
 
 ########################## 🔽 AI AGENT CLI 🔽 ###################
 # The CLIs run yolo by default. Plain `codex` does not switch accounts.
-# codex-pro/plus/apple switch globally and restart the server, affecting its
-# clients; reconnecting does not guarantee interrupted work resumes.
-# Third-party Codex prefixes change live config, then launch independently.
-# Select an official account again before starting/restarting its server.
-# dclaude uses cc-switch's per-session settings without a global switch.
+# The cx CLI owns quota queries and provider switches.
 abbr -S -f --quieter claude='claude --dangerously-skip-permissions'
 abbr -S -f --quieter codex='codex --dangerously-bypass-approvals-and-sandbox'
-if command -v cc-switch >/dev/null 2>&1; then
-  abbr -S --quieter dclaude='cc-switch start claude DeepSeek -- --dangerously-skip-permissions'
-  for p in 'codex-pro:OpenAI Pro' 'codex-plus:OpenAI Plus' 'codex-apple:OpenAI Apple'; do
-    abbr -S -f --quieter "${p%%:*}=cc-switch --app codex provider switch \"${p#*:}\" && command codex app-server daemon restart"
-  done
-  for p in 'dcodex:DeepSeek' 'rcodex:Rutaceae' 'hcodex:h3c'; do
-    abbr -S -f --quieter "${p%%:*}=cc-switch --app codex provider switch \"${p#*:}\" && codex --no-daemon --dangerously-bypass-approvals-and-sandbox"
-  done
-fi
+source "${ZDOTDIR:-$HOME}/.config/zsh/cc-switch.zsh"
 # agent-bloom: Terminal themes for Claude Code / Codex. Bypass with `command claude`.
 # Glyph and light/dark detection are automatic (Ghostty is detected inside tmux).
 # Temporary observation: remove this export after the review.

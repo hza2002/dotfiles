@@ -25,7 +25,7 @@ a unified-prompt pointer.
 | Third-party skills (Waza, Kami, …) | cc-switch skills feature | `~/.agents/skills/` plus per-app links |
 | Third-party agent tools (MCP servers, plugins, hooks; e.g. LCU) | the tool's own installer and upstream docs; machine state | `~/.claude.json`, `~/.claude/plugins/`, `~/.claude/skills/<tool>`, the tool's own prefix; durable notes in `~/.cc-switch/MAINTENANCE.md` |
 | Self-authored skills | this repository | `~/dotfiles/.agents/skills/`, mirrored in `~/dotfiles/.claude/skills/` |
-| Launch commands | this repository | `zsh/.zshrc` abbrs |
+| Launch commands | this repository | `zsh/.zshrc` abbrs; launch abbreviations in `zsh/.config/zsh/cc-switch.zsh` |
 | Pi `APPEND_SYSTEM.md` | cc-switch (a different file from the shared prompt; only when configured) | `~/.pi/agent/` |
 
 Split principle: whoever authors the content maintains it; third-party content
@@ -123,8 +123,10 @@ never track it in this repository.
   `~/dotfiles/.claude/skills/<name>` mirror link, then `./check repo`. Mole's
   tracked upstream snapshot is refreshed by its own
   `.agents/skills/mole/scripts/upstream.sh`, not cc-switch.
-- **Launch commands** → `zsh/.zshrc` in this repository; keep provider
-  switching out of scripts (abbrs expand in interactive shells only).
+- **Launch commands** → `zsh/.zshrc` and `zsh/.config/zsh/cc-switch.zsh` in this
+  repository. Account operations live in the Python `cx-cli` Stow package. `cx` shows quotas and offers
+  re-login when an account has expired; `cx use <pro|plus|apple>` switches
+  directly and checks quota if switching or restarting fails.
   Prefer native cc-switch commands over extracting credentials or generating
   custom provider profiles. Distinguish global `provider switch` from
   per-launch `start`; check each app's implementation before assuming shared

@@ -60,9 +60,18 @@ system `/bin/zsh`; installing a second Homebrew Zsh is unnecessary.
   bindings, and platform-specific integrations.
 - [`.config/fzf`](zsh/.config/fzf) contains the fzf shell integration and
   preview script.
+- [`.config/zsh/cc-switch.zsh`](zsh/.config/zsh/cc-switch.zsh) defines the
+  provider launch abbreviations.
+- The cross-platform [cx-cli](cx-cli/.local/bin/cx.py) Stow package installs
+  `cx` in `~/.local/bin` and requires Python 3. Run `cx` for quotas,
+  `cx <account>` for details and interactive re-login, and `cx current` for
+  the active account. `cx use <account>` switches directly
+  and restarts the Codex app-server. If either command fails, it queries quota
+  and offers re-login only when CC Switch reports an expired login. For an
+  existing Zsh installation, run `stow cx-cli` from the repository root.
 
-The shell initializes Starship when it is installed. Starship configuration is
-owned by its separate package because Yazi consumes it too.
+The shell initializes Starship when it is installed. Starship
+configuration is owned by its separate package because Yazi consumes it too.
 
 Login shells expose the installed jenv shims to scripts and agents. Fnm selects
 the current project's Node version at startup and on directory changes; required

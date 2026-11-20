@@ -38,7 +38,7 @@ Do not default to unrestricted passwordless sudo on a shared server.
 ## Install the Linux Profile
 
 Read the current README contracts before selecting providers. The normal
-headless profile is `bat btop gnupg nvim starship tmux yazi zsh`; omit `gnupg` on
+headless profile is `bat btop cx-cli gnupg nvim starship tmux yazi zsh`; omit `gnupg` on
 a host that does not sign commits, and do not deploy macOS-only, GUI-only,
 Automation, Bin, IdeaVim, Raycast, Yabai, SketchyBar, or Ghostty packages to a
 server.
@@ -80,10 +80,10 @@ Use a fresh SSH login or WSL session and verify:
 - login and interactive Zsh startup without errors;
 - PATH ordering and actual command resolution;
 - the shell command inventory, derived from the tracked configuration rather than
-  assumed: every `abbr`, `alias`, `lazyload`, and Oh My Zsh plugin in `zsh/.zshrc`
-  names a command the host must provide, and each one must resolve in a fresh
-  login shell. `alias rm='trash-put'` is only a safety net while trash-cli is
-  installed;
+  assumed: every `abbr`, `alias`, `lazyload`, and Oh My Zsh plugin in the tracked
+  Zsh configuration (`zsh/.zshrc` and `zsh/.config/zsh/`) names a command the
+  host must provide, and each one must resolve in a fresh login shell.
+  `alias rm='trash-put'` is only a safety net while trash-cli is installed;
 - Stow targets and any server-local diff;
 - Neovim pins: `git status --porcelain -- nvim/.config/nvim/lazy-lock.json` is
   clean and every installed plugin directory sits on its locked commit;

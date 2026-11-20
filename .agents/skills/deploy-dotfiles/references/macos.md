@@ -72,9 +72,9 @@ Open a fresh terminal and verify:
 
 - `/bin/zsh` is the login shell and starts without cache/version errors;
 - the shell command inventory, derived from the tracked configuration rather than
-  assumed: every `abbr`, `alias`, `lazyload`, and Oh My Zsh plugin in
-  `zsh/.zshrc` names a command the host must provide, and each one must resolve
-  in a fresh login shell;
+  assumed: every `abbr`, `alias`, `lazyload`, and Oh My Zsh plugin in the tracked
+  Zsh configuration (`zsh/.zshrc` and `zsh/.config/zsh/`) names a command the
+  host must provide, and each one must resolve in a fresh login shell;
 - Homebrew PATH ordering, linked packages, Bat cache/theme, btop transparency,
   Starship, GnuPG pinentry, tmux, Neovim, Yazi, Ghostty, and selected personal
   utilities;
