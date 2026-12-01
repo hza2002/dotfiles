@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "browse-seek",
-  "title": "BrowseSeek",
+  "title": "Knowledge",
   "description": "检索和打开 Karakeep 收藏内容",
   "icon": "icon.png",
   "author": "hza2002",
@@ -15,7 +15,7 @@
   "commands": [
     {
       "name": "search",
-      "title": "BrowseSeek",
+      "title": "Knowledge",
       "description": "搜索 Karakeep 收藏内容",
       "mode": "view"
     }

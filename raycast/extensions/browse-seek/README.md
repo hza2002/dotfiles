@@ -1,4 +1,4 @@
-# BrowseSeek
+# Knowledge
 
 用于检索和打开 Karakeep 收藏的个人 Raycast 扩展。直接使用服务器的
 混合检索与排序；浏览器标签页、历史记录由 Vimium 负责。
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-在 Raycast 的 BrowseSeek 扩展设置中填写 Karakeep 服务地址（根地址或
+在 Raycast 的 Knowledge 扩展设置中填写 Karakeep 服务地址（根地址或
 `/api/v1`）和只读 API 密钥。未配置时显示设置提示。`.env` 仅用于本地只读
 验证，扩展不会自动读取它。无需 Chrome、浏览器数据库或自动化权限。
 
