@@ -7,7 +7,7 @@ const HISTORY_PATH = join(homedir(), ".zsh_history");
 
 const PROGRAMS = new Set(["ssh", "mosh", "sftp"]);
 // Options that consume the next token, which therefore cannot be the target.
-const VALUE_OPTIONS = new Set([
+const SSH_VALUE_OPTIONS = new Set([
   "-b",
   "-c",
   "-D",
@@ -30,6 +30,10 @@ const VALUE_OPTIONS = new Set([
   "-w",
 ]);
 
+const SFTP_VALUE_OPTIONS = new Set(
+  "-B -b -c -D -F -i -J -l -o -P -R -S -s -X".split(" "),
+);
+
 export interface HistoryEntry {
   at: number;
   command: string;
@@ -50,9 +54,11 @@ export function sshTargetOf(command: string): string | undefined {
   const program = tokens[0]?.split("/").pop() ?? "";
   if (!PROGRAMS.has(program)) return undefined;
 
+  const valueOptions =
+    program === "sftp" ? SFTP_VALUE_OPTIONS : SSH_VALUE_OPTIONS;
   let index = 1;
   while (index < tokens.length && tokens[index].startsWith("-")) {
-    index += VALUE_OPTIONS.has(tokens[index]) ? 2 : 1;
+    index += valueOptions.has(tokens[index]) ? 2 : 1;
   }
 
   const target = tokens[index];
@@ -68,8 +74,11 @@ export function lastConnectedFromHistory(
 ): Map<string, number> {
   const aliasesByName = new Map<string, string>();
   for (const host of hosts) {
-    aliasesByName.set(host.alias.toLowerCase(), host.alias);
     aliasesByName.set(host.hostname.toLowerCase(), host.alias);
+  }
+  // A typed alias identifies its own host even when another entry shares the name.
+  for (const host of hosts) {
+    aliasesByName.set(host.alias.toLowerCase(), host.alias);
   }
 
   const lastConnected = new Map<string, number>();

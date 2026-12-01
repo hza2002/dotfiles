@@ -33,6 +33,8 @@ test("the first positional argument is the connection target", async () => {
     ["ssh -- oracle true", "oracle"],
     ["ssh oracle 'exec tmux new-session -A -s main'", "oracle"],
     ["mosh oracle", "oracle"],
+    ["sftp -P 2222 oracle", "oracle"],
+    ["sftp -p oracle", "oracle"],
     ["/usr/bin/ssh oracle", "oracle"],
   ];
 
@@ -74,6 +76,20 @@ test("the newest matching entry wins and hostnames match their alias", async () 
     ],
     [["oracle", 5000]],
   );
+});
+
+test("an explicit alias takes precedence over another host's hostname", async () => {
+  const { lastConnectedFromHistory } = await import("../src/recency.ts");
+  const hosts = [
+    { alias: "demo", hostname: "demo" },
+    { alias: "backup", hostname: "demo" },
+  ];
+  for (const order of [hosts, hosts.toReversed()]) {
+    assert.deepEqual(
+      [...lastConnectedFromHistory([{ at: 1000, command: "ssh demo" }], order)],
+      [["demo", 1000]],
+    );
+  }
 });
 
 test("column text stays short and tooltips spell out the recency", async () => {
