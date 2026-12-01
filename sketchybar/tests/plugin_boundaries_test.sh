@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 
-CONFIG_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+CONFIG_ROOT="$(cd "$(dirname "$0")/../.config/sketchybar" && pwd -P)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sketchybar-plugin-test.XXXXXX")"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 

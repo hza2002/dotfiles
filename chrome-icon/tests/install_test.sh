@@ -2,12 +2,12 @@
 
 set -euo pipefail
 
-REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/chrome-icon-install-test.XXXXXX")
 trap 'rm -rf "$TEST_HOME"' EXIT
 
 cd "$REPO_ROOT"
-stow --dir automation --target "$TEST_HOME" chrome-icon
+stow --target "$TEST_HOME" chrome-icon
 
 HOME="$TEST_HOME" "$TEST_HOME/.local/libexec/install-chrome-icon-agent" >/dev/null
 

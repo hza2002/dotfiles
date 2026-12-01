@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 
-HELPER_SOURCE="$(cd "$(dirname "$0")/../helper" && pwd -P)"
+HELPER_SOURCE="$(cd "$(dirname "$0")/../.config/sketchybar/helper" && pwd -P)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sketchybar-supervisor-test.XXXXXX")"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 

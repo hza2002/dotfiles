@@ -11,7 +11,7 @@ import unittest
 import unicodedata
 from pathlib import Path
 
-BIN = Path(__file__).resolve().parents[1] / "cx-cli/.local/bin"
+BIN = Path(__file__).resolve().parents[1] / ".local/bin"
 FAKE = """#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 
-CONFIG_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+CONFIG_ROOT="$(cd "$(dirname "$0")/../.config/sketchybar" && pwd -P)"
 FILTER="$CONFIG_ROOT/scripts/filter_icon_map.py"
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TEST_ROOT"' EXIT

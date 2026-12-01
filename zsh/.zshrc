@@ -193,7 +193,7 @@ alias c='printf "\e[H\e[2J"' # Sends control characters Esc-C to the console whi
 if [[ "$ZSH_OS" == "Linux" ]]; then # Ubuntu/Linux settings
   alias rm='trash-put' # Don't ask. Asking is a lesson learned in blood and tears.
 elif [[ "$ZSH_OS" == "Darwin" ]]; then # macOS settings
-  alias rm="$HOME/.local/bin/rm" # Trash shim; keeps -rf semantics. Don't ask.
+  alias rm='"$HOME/.config/zsh/scripts/trash-rm"'
 fi
 ########################## 🔼 ALIAS 🔼 ##########################
 

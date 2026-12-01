@@ -1,4 +1,4 @@
-#include "../helper/adapter.h"
+#include "../.config/sketchybar/helper/adapter.h"
 #include <assert.h>
 #include <string.h>
 

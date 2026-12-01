@@ -37,10 +37,14 @@ Do not default to unrestricted passwordless sudo on a shared server.
 
 ## Install the Linux Profile
 
+When coding agents are selected, link `agent-config` to install their shared
+instructions. The `cx-cli` account commands require cc-switch with configured
+Codex providers.
+
 Read the current README contracts before selecting providers. The normal
 headless profile is `bat btop cx-cli gnupg nvim starship tmux yazi zsh`; omit `gnupg` on
 a host that does not sign commits, and do not deploy macOS-only, GUI-only,
-Automation, Bin, IdeaVim, Raycast, Yabai, SketchyBar, or Ghostty packages to a
+`tools`, `chrome-icon`, IdeaVim, Raycast, Yabai, SketchyBar, or Ghostty packages to a
 server.
 
 - Use `apt` for approved stable system dependencies.
@@ -87,7 +91,7 @@ Use a fresh SSH login or WSL session and verify:
 - Stow targets and any server-local diff;
 - Neovim pins: `git status --porcelain -- nvim/.config/nvim/lazy-lock.json` is
   clean and every installed plugin directory sits on its locked commit;
-- GnuPG terminal pinentry, tmux start/detach/reattach, Neovim plugin/tool
+- GnuPG terminal pinentry on signing hosts, tmux start/detach/reattach, Neovim plugin/tool
   completion, Yazi plugins, Bat theme/cache, Starship, btop transparency, and
   trash behavior;
 - proxy name resolution and an end-to-end request when proxying is included;

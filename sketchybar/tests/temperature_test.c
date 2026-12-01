@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../helper/temperature.h"
+#include "../.config/sketchybar/helper/temperature.h"
 
 struct temperature_case {
   int temp;

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 
-SOURCE_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+SOURCE_ROOT="$(cd "$(dirname "$0")/../.config/sketchybar" && pwd -P)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sketchybar-config-test.XXXXXX")"
 CONFIG_ROOT="$TEST_ROOT/config"
 FAKE_BIN="$TEST_ROOT/bin"

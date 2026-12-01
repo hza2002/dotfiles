@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PLUGIN="$SCRIPT_DIR/../plugins/front_app.sh"
+PLUGIN="$SCRIPT_DIR/../.config/sketchybar/plugins/front_app.sh"
 GENERIC_ICON="/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns"
 
 TMP_DIR="$(mktemp -d)"

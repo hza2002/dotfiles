@@ -3,7 +3,7 @@
 set -eu
 
 readonly LABEL="com.ghot.chrome-custom-icon"
-readonly TEMPLATE="$HOME/.local/share/automation/$LABEL.plist.template"
+readonly TEMPLATE="$HOME/.local/share/chrome-icon/$LABEL.plist.template"
 readonly PROGRAM="$HOME/.local/libexec/chrome-icon"
 readonly DESTINATION="$HOME/Library/LaunchAgents/$LABEL.plist"
 

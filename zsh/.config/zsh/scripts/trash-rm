@@ -1,0 +1,45 @@
+#!/bin/bash
+# Interactive zsh rm alias target on macOS.
+set -u
+
+if [[ ${OSTYPE:-} != darwin* ]]; then
+  echo "trash-rm: this helper requires macOS" >&2
+  exit 1
+fi
+
+TRASH=/usr/bin/trash
+if [[ ! -x $TRASH ]]; then
+  echo "rm: $TRASH not found; refusing to delete (use /bin/rm if you really mean it)" >&2
+  exit 1
+fi
+
+force=0
+no_more_flags=0
+args=()
+for a in "$@"; do
+  if [ "$no_more_flags" -eq 1 ]; then
+    [[ $a == -* ]] && a="./$a"
+    args+=("$a")
+    continue
+  fi
+  case $a in
+    --)        no_more_flags=1 ;;
+    -h|--help) exec "$TRASH" --help ;;
+    --version) printf 'rm shim -> %s\n' "$TRASH"; exit 0 ;;
+    -*f*)      force=1 ;;  # rm -f: tolerate missing operands
+    -*)        ;;          # other rm flags (-r -v -d ...) have no trash equivalent
+    *)
+      if [ "$force" -eq 1 ] && [ ! -e "$a" ] && [ ! -L "$a" ]; then
+        continue
+      fi
+      args+=("$a")
+      ;;
+  esac
+done
+
+if [ ${#args[@]} -eq 0 ]; then
+  [ "$force" -eq 1 ] && exit 0
+  echo "rm: missing operand (rm is mapped to trash; real rm is /bin/rm)" >&2
+  exit 1
+fi
+exec "$TRASH" "${args[@]}"

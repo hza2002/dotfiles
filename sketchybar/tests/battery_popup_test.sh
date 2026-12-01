@@ -5,7 +5,7 @@ TEST_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sketchybar-battery-popup-test.XXXXXX")"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 mkdir -p "$TEST_ROOT/bin" "$TEST_ROOT/helper" "$TEST_ROOT/plugins"
-cp "$TEST_DIR/../plugins/battery.sh" "$TEST_ROOT/plugins/"
+cp "$TEST_DIR/../.config/sketchybar/plugins/battery.sh" "$TEST_ROOT/plugins/"
 
 cat > "$TEST_ROOT/bin/pmset" <<'MOCK'
 #!/bin/bash

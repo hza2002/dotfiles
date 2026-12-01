@@ -16,10 +16,11 @@ usage() {
     '  cx-cli                   Codex quota and switching CLI' \
     '  zsh                      Zsh syntax and startup contract' \
     '  ghostty                  Ghostty configuration' \
-    '  automation [chrome-icon] Automation installer and plist checks' \
+    '  chrome-icon                Chrome icon installer and plist checks' \
+    '  tools                    Personal macOS command entry points' \
     '  raycast [extension]      All extensions, or one extension' \
     '' \
-    'Component checks include scoped syntax, Stow, and whitespace checks.' \
+    'Component checks cover syntax, whitespace, and links for Stow packages.' \
     'Use ./check sketchybar front_app, for example, for front_app_test.sh.'
 }
 
@@ -40,15 +41,14 @@ case "$COMPONENT:$SELECTOR" in
     SCOPE=sketchybar
     if [[ -n "$SELECTOR" && "$SELECTOR" != volume ]]; then
       if [[ ! "$SELECTOR" =~ ^[a-z][a-z0-9_]*$ ]] \
-        || [[ ! -f "$REPO_ROOT/sketchybar/.config/sketchybar/tests/${SELECTOR}_test.sh" ]]; then
+        || [[ ! -f "$REPO_ROOT/sketchybar/tests/${SELECTOR}_test.sh" ]]; then
         printf 'Unknown SketchyBar test: %s\n' "$SELECTOR" >&2
         exit 64
       fi
     fi
     ;;
   tmux:|tmux:startup|tmux:copy-mode) SCOPE=tmux ;;
-  cx-cli:|zsh:|ghostty:) SCOPE=$COMPONENT ;;
-  automation:|automation:chrome-icon) SCOPE=automation ;;
+  cx-cli:|zsh:|ghostty:|tools:|chrome-icon:) SCOPE=$COMPONENT ;;
   raycast:*)
     SCOPE=raycast
     if [[ -n "$SELECTOR" ]]; then
@@ -71,8 +71,7 @@ TMUX_SOCKET="dotfiles-check-$$"
 FAILED=()
 
 COMMON_PACKAGES=(agent-config bat btop cx-cli gnupg nvim starship tmux yazi zsh)
-MACOS_PACKAGES=(bin ghostty ideavim raycast sketchybar yabai "${COMMON_PACKAGES[@]}")
-AUTOMATION_PACKAGES=(chrome-icon)
+MACOS_PACKAGES=(chrome-icon tools ghostty ideavim sketchybar yabai "${COMMON_PACKAGES[@]}")
 
 cleanup() {
   tmux -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
@@ -114,16 +113,6 @@ check_stow_profile() {
   require stow
   mkdir -p "$target"
   stow --no-folding --target "$target" "$@"
-}
-
-check_stow_collection() {
-  local target=$1
-  local directory=$2
-  shift 2
-
-  require stow
-  mkdir -p "$target"
-  stow --no-folding --dir "$directory" --target "$target" "$@"
 }
 
 check_shell_syntax() {
@@ -216,20 +205,21 @@ EOF
 }
 
 check_python_syntax() {
-  local scope=${1:-.} files
-  files=$(rg --files --hidden --glob '*.py' --glob '!.git/**' --glob '!**/node_modules/**' -- "$scope") \
+  local scope=${1:-.} manifest="$CHECK_ROOT/python-files"
+  rg --files --hidden --type py --null --glob '!.git/**' --glob '!**/node_modules/**' -- "$scope" >"$manifest" \
     || { [[ $? -eq 1 ]] && return 0; return 1; }
   require python3
-  python3 - "$scope" <<'PY'
+  python3 - "$manifest" <<'PYTHON'
 import ast
+import os
 import sys
 from pathlib import Path
 
-for path in Path(sys.argv[1]).rglob("*.py"):
-    if ".git" in path.parts or "node_modules" in path.parts:
-        continue
-    ast.parse(path.read_text(), filename=str(path))
-PY
+for name in Path(sys.argv[1]).read_bytes().split(b"\0"):
+    if name:
+        path = Path(os.fsdecode(name))
+        ast.parse(path.read_bytes(), filename=str(path))
+PYTHON
 }
 
 check_json() {
@@ -331,7 +321,7 @@ check_plists() {
 
   while IFS= read -r file; do
     plutil -lint "$file"
-  done < <(find automation -type f \( -name '*.plist' -o -name '*.plist.template' \) -print)
+  done < <(find chrome-icon -type f \( -name '*.plist' -o -name '*.plist.template' \) -print)
 }
 
 check_raycast_extension() {
@@ -357,8 +347,6 @@ check_syntax() {
 
 check_repository() {
   run "macOS Stow profile" check_stow_profile "$MACOS_HOME" "${MACOS_PACKAGES[@]}"
-  run "Automation Stow profile" \
-    check_stow_collection "$MACOS_HOME" automation "${AUTOMATION_PACKAGES[@]}"
   run "Linux Stow profile" check_stow_profile "$LINUX_HOME" "${COMMON_PACKAGES[@]}"
   check_syntax .
   run "agent skill layout" check_agent_skills
@@ -368,12 +356,12 @@ check_sketchybar() {
   local selector=$1 test_file
   local tests=()
   case "$selector" in
-    '') tests=(sketchybar/.config/sketchybar/tests/*_test.sh) ;;
+    '') tests=(sketchybar/tests/*_test.sh) ;;
     volume)
-      tests=(sketchybar/.config/sketchybar/tests/volume_device_test.sh
-             sketchybar/.config/sketchybar/tests/plugin_boundaries_test.sh)
+      tests=(sketchybar/tests/volume_device_test.sh
+             sketchybar/tests/plugin_boundaries_test.sh)
       ;;
-    *) tests=("sketchybar/.config/sketchybar/tests/${selector}_test.sh") ;;
+    *) tests=("sketchybar/tests/${selector}_test.sh") ;;
   esac
   for test_file in "${tests[@]}"; do
     run "SketchyBar $(basename "$test_file")" /bin/bash "$test_file"
@@ -383,7 +371,7 @@ check_sketchybar() {
 check_component() {
   local component=$1 selector=${2:-} extension_dir
   case "$component" in
-    cx-cli) run "Codex account CLI" python3 tests/cx_test.py; return ;;
+    cx-cli) run "Codex account CLI" python3 cx-cli/tests/cx_test.py; return ;;
     zsh) run "Zsh startup contract" check_zsh_startup; return ;;
     tmux)
       require tmux
@@ -404,9 +392,15 @@ check_component() {
   case "$component" in
     sketchybar) check_sketchybar "$selector" ;;
     ghostty) run "Ghostty config" check_ghostty_config ;;
-    automation)
-      run "Chrome Icon LaunchAgent installer" /bin/bash automation/chrome-icon/tests/install_test.sh
-      run "Automation plist files" check_plists
+    chrome-icon)
+      run "Chrome Icon LaunchAgent installer" /bin/bash chrome-icon/tests/install_test.sh
+      run "Chrome Icon plist files" check_plists
+      ;;
+    tools)
+      local tool
+      for tool in ccswitch-update-check gruvifier ricon tmux-send-at; do
+        run "$tool help" "$MACOS_HOME/.local/bin/$tool" --help
+      done
       ;;
     raycast)
       if [[ -z "$selector" ]]; then
@@ -427,15 +421,13 @@ case "$COMPONENT" in
   all|repo)
     check_repository
     if [[ "$COMPONENT" = all ]]; then
-      for component in cx-cli zsh tmux automation ghostty sketchybar raycast; do
+      for component in cx-cli zsh tmux chrome-icon tools ghostty sketchybar raycast; do
         check_component "$component"
       done
     fi
     ;;
   *)
-    if [[ "$COMPONENT" = automation ]]; then
-      run "Automation Stow profile" check_stow_collection "$MACOS_HOME" automation "${AUTOMATION_PACKAGES[@]}"
-    else
+    if [[ "$COMPONENT" != raycast ]]; then
       run "$COMPONENT Stow package" check_stow_profile "$MACOS_HOME" "$COMPONENT"
     fi
     check_syntax "$SCOPE"

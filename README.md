@@ -14,10 +14,30 @@ does not provide or maintain a standalone bootstrap program.
 Tracked dotfiles remain configuration source. Module-owned installers handle
 the few operations that need deterministic local behavior, while `./check`
 provides scoped checks and the repository-wide validation gate. Stow runs from
-the repository root, where `.stowrc` disables tree folding: a tool that creates a
-new file writes beside the link instead of into the repository, but a tool that
-rewrites a tracked file writes through its link. Treat such a rewrite as a
-reviewed dotfiles change, never as silent machine state.
+the repository root. With `--no-folding`, applications can create local files
+beside the links. An in-place write changes the linked source. An atomic
+replacement can turn the home link into a local file; review any differences
+before restoring the link.
+
+When upgrading an existing Mac from the old `bin` and `automation/chrome-icon`
+layout, refresh the packages installed on that machine. For example:
+
+```sh
+stow -nRv -t "$HOME" tools chrome-icon zsh nvim sketchybar
+stow -Rv -t "$HOME" tools chrome-icon zsh nvim sketchybar
+```
+
+Inspect the old Chrome template at
+`~/.local/share/automation/com.ghot.chrome-custom-icon.plist.template`,
+entries under `~/.config/sketchybar/tests/`, and the former `~/.local/bin/rm`
+and `~/.local/bin/bing` shortcuts, plus the old `~/.local/bin/macism-nvim`
+entry. Unlink dangling symlinks that still point into the retired paths.
+Inspect `~/.config/sketchybar/helper/helper` and
+`~/.config/sketchybar/plugins/icon_map.sh` even when they still resolve.
+If either is a symlink to the generated file in the checkout, unlink that
+symlink and keep any regular local file. Regenerate a missing icon map with
+`~/.config/sketchybar/scripts/install-app-font`. Restart SketchyBar to rebuild
+a missing helper. Start a new interactive Zsh to load its new `rm` alias.
 
 ## Color Policy
 
@@ -62,13 +82,6 @@ system `/bin/zsh`; installing a second Homebrew Zsh is unnecessary.
   preview script.
 - [`.config/zsh/cc-switch.zsh`](zsh/.config/zsh/cc-switch.zsh) defines the
   provider launch abbreviations.
-- The cross-platform [cx-cli](cx-cli/.local/bin/cx.py) Stow package installs
-  `cx` in `~/.local/bin` and requires Python 3. Run `cx` for quotas,
-  `cx <account>` for details and interactive re-login, and `cx current` for
-  the active account. `cx use <account>` switches directly
-  and restarts the Codex app-server. If either command fails, it queries quota
-  and offers re-login only when CC Switch reports an expired login. For an
-  existing Zsh installation, run `stow cx-cli` from the repository root.
 
 The shell initializes Starship when it is installed. Starship
 configuration is owned by its separate package because Yazi consumes it too.
@@ -110,6 +123,16 @@ The deployment contract for this package is:
 These repositories currently follow their upstream default branches; the
 dotfiles do not pin their commits. [`.zshrc`](zsh/.zshrc) remains the source of
 truth for which plugins are enabled.
+
+## cx-cli
+
+The cross-platform [cx-cli](cx-cli/.local/bin/cx.py) Stow package installs
+`cx` in `~/.local/bin` and requires Python 3. Run `cx` for quotas,
+`cx <account>` for details and interactive re-login, and `cx current` for
+the active account. `cx use <account>` switches directly
+and restarts the Codex app-server. If either command fails, it queries quota
+and offers re-login only when CC Switch reports an expired login. For an
+existing Zsh installation, run `stow cx-cli` from the repository root.
 
 ## Starship
 
@@ -223,23 +246,22 @@ in every installed plugin directory.
 
 ## macOS Personal Utilities
 
-Automation projects and the Bin and IdeaVim packages are installed only on a
-personal macOS workstation. Deployment must skip them on Linux, WSL, and
-headless hosts. Automation is a collection of independently linked Stow
-packages under `automation/`; currently it contains the `chrome-icon` project.
-These tools require the Homebrew formulas `uv` and `fileicon`; the casks
-`google-chrome`, `microsoft-edge`, and `jetbrains-toolbox`; and the
-`bing-rewards` uv tool. `gruvifier` resolves `gruvbox-factory@latest` through
-`uvx` when explicitly run.
+The `tools`, `chrome-icon`, and `ideavim` packages target personal macOS
+workstations. From the repository root, run `stow tools` to link
+`gruvifier`, `ricon`, `tmux-send-at`, and `ccswitch-update-check` into
+`~/.local/bin`. The agent-config skill maintains the CC Switch checker.
 
-Before `bing` can run, the Edge profiles `Default` and `Profile 2` must exist,
-be signed in to Bing, and the private `~/.config/bing-rewards/config.json` must
-select Edge as its browser. The directories `~/Pictures/icons` and
-`~/Pictures/unreviewed` are also user-owned machine state. Deployment must not
-create, populate, or store any of these files in Git.
+Install the Homebrew formulas `uv` for `gruvifier` and `fileicon` for the
+icon utilities. Chrome Icon uses the `google-chrome` cask and JetBrains IDEs
+use `jetbrains-toolbox`. Running `gruvifier` invokes `gruvbox-factory@latest`
+through `uvx`. The directories `~/Pictures/icons` and `~/Pictures/unreviewed`
+are user-owned machine state.
+
+For scheduled input to tmux panes, install the Homebrew `pueue` formula and
+start its service with `brew services start pueue`.
 
 From the repository root, link Chrome Icon with
-`stow --dir automation --target "$HOME" chrome-icon`, then run
+`stow chrome-icon`, then run
 `~/.local/libexec/install-chrome-icon-agent` to render the current home directory
 into `~/Library/LaunchAgents/com.ghot.chrome-custom-icon.plist`. Register that
 generated plist in the current GUI domain and verify the LaunchAgent. The
@@ -247,9 +269,8 @@ generated plist is machine state and is not stored in Git. After installing the
 selected JetBrains IDEs, install the `IdeaVIM` and `IdeaVimExtension` plugins in
 each IDE, link IdeaVim, and reload `.ideavimrc`.
 
-Deployment installs these commands but never runs `bing`, `gruvifier`, or
-`ricon`. They respectively control Edge, modify images, and request elevated
-access to change application icons, so each remains an explicit user action.
+Run `gruvifier` and `ricon` only on explicit request. They modify images
+and application icons respectively, and `ricon` requests elevated access.
 
 ## Yabai
 
@@ -292,7 +313,8 @@ After installing dependencies and fonts, link the package with Stow, run
 [`scripts/install-app-font`](sketchybar/.config/sketchybar/scripts/install-app-font),
 start SketchyBar, and verify the bar and helper processes. The installer fetches
 `sketchybar-app-font` and generates `plugins/icon_map.sh`. The compiled helper
-and generated icon map are runtime files and are not stored in Git.
+and generated icon map are local runtime files. Stow excludes both and the
+package tests in `sketchybar/tests/`.
 
 SketchyBar's Homebrew-managed stdout and stderr remain under
 `/opt/homebrew/var/log/sketchybar`. Logs produced by this configuration are
@@ -300,7 +322,7 @@ kept together under `~/Library/Logs/sketchybar`, with separate files for config
 loading, the helper, and caffeinate. Caches, locks, and persistent state remain
 in their owning runtime directories and are not stored in Git.
 
-## Ghostty and Raycast
+## Ghostty
 
 Ghostty is the macOS terminal client and starts the `main` tmux session in
 `~/repo/scratch`, leaving `~/repo` as the project overview.
@@ -309,6 +331,8 @@ Its deployment contract is Ghostty 1.3 or newer and the Homebrew cask
 the current terminal behavior and tmux key translations. The tracked cursor
 shader is configuration source; the combined shader retains the smear shader's
 upstream revision and MIT notice in its file header.
+
+## Raycast
 
 Raycast extensions are maintained as source under [`raycast/extensions`](raycast/extensions).
 Each extension is bundled with `npm run build` before its tests and lint checks;
@@ -370,12 +394,12 @@ when repository-wide validation is explicitly requested.
 | `./check tmux copy-mode` | Only copy-mode behavior |
 | `./check zsh` | Zsh startup contract |
 | `./check ghostty` | Ghostty configuration |
-| `./check automation chrome-icon` | Chrome icon installer and plist files |
+| `./check chrome-icon` | Chrome icon installer and plist files |
+| `./check tools` | Personal command links and entry points |
 | `./check raycast network-control` | One extension's tests and lint |
 | `./check raycast` | All extensions |
 
-Component selections also check the package's Stow links, scoped syntax and
-whitespace. SketchyBar accepts any existing `*_test.sh` stem, such as
+Component checks cover scoped syntax and whitespace, plus links for Stow packages. SketchyBar accepts any existing `*_test.sh` stem, such as
 `caffeinate`, `temperature`, or `helper_supervisor`; `volume` additionally runs
 the shared plugin boundary tests. Use those shared tests when changing input
 handling in Wi-Fi, Yabai, or volume plugins. Test scripts remain directly

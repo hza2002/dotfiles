@@ -1,0 +1,3 @@
+^/tests($|/)
+^/\.config/sketchybar/helper/helper$
+^/\.config/sketchybar/plugins/icon_map\.sh$

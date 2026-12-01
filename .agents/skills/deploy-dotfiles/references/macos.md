@@ -49,11 +49,10 @@ For selected modules, preserve this order:
    before any other Neovim launch, then let the plugin builds, Mason packages, and
    tree-sitter parsers it triggers finish; a launch that installs the newest
    revisions instead rewrites `lazy-lock.json` through its Stow link.
-2. Link selected Automation projects as separate packages from the `automation`
-   Stow directory. For `chrome-icon`, run
-   `stow --dir automation --target "$HOME" chrome-icon`, then run
-   `~/.local/libexec/install-chrome-icon-agent`; register and verify its
-   generated LaunchAgent plist.
+2. Run `stow tools` for the personal commands. To use `tmux-send-at`, install
+   and start Pueue as described in the README. For Chrome Icon, run
+   `stow chrome-icon`, then `~/.local/libexec/install-chrome-icon-agent`;
+   register and verify its generated LaunchAgent plist.
 3. Link Yabai, run `suyabai` only after SIP and permissions are ready, then start
    yabai, skhd, and borders through their documented service commands.
 4. Link SketchyBar after its dependencies and fonts, run its
@@ -62,7 +61,7 @@ For selected modules, preserve this order:
    test and build from repository source, and treat Raycast's installed copy as
    generated output.
 
-Do not run `bing`, `gruvifier`, or `ricon` during deployment. Do not create browser
+Do not run `gruvifier` or `ricon` during deployment. Do not create browser
 profiles, private Raycast inventories, VPN credentials, icon input directories,
 GnuPG keys, or SSH inventories on the user's behalf.
 

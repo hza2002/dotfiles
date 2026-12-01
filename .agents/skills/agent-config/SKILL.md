@@ -40,12 +40,8 @@ never track it in this repository.
   task needs. It does not store live state — discover that with the commands
   below. Update it only when a durable decision, boundary, failure mode, or
   recipe changes.
-- cc-switch: `cc-switch --version`; `cc-switch provider list -a claude` and
-  `-a codex` (the default app is claude; never run `provider current` — it
-  prints the API key); `cc-switch prompts current -a codex` (expected: no
-  active preset); `cc-switch prompts list -a codex` (expected: the single
-  inactive safeguard — if none, run `cc-switch prompts import -a codex` and
-  report the event). Claude's prompts table is intentionally empty.
+- The macOS compatibility checker lives in `scripts/ccswitch-update-check`.
+  The `tools` Stow package exposes it as `~/.local/bin/ccswitch-update-check`.
   The CLI and GUI share this database and each migrates it forward to its own
   `SCHEMA_VERSION` on open, so only equal schema versions coexist. Run
   `ccswitch-update-check` before commands that open the database; it is manual
@@ -65,6 +61,12 @@ never track it in this repository.
   brew pins. Never `brew uninstall --cask ... --zap` (it deletes
   `~/.cc-switch`). If the database is newer than both tools, restore a
   pre-migration backup from `~/.cc-switch/backups/`; do not downgrade schema.
+- cc-switch: `cc-switch --version`; `cc-switch provider list -a claude` and
+  `-a codex` (the default app is claude; never run `provider current` — it
+  prints the API key); `cc-switch prompts current -a codex` (expected: no
+  active preset); `cc-switch prompts list -a codex` (expected: the single
+  inactive safeguard). Report a missing safeguard during discovery. To repair
+  it, follow the write protocol below. Claude's prompts table is intentionally empty.
 - Versions: `claude --version`, `codex --version`, `pi --version`, and the
   tool's own version command (e.g. `~/.local/share/lcu/current/bin/lcu --version`).
 - Instructions: for each of `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`,
@@ -197,7 +199,7 @@ validates the repository only.
 - The user deleted cc-switch's old Codex prompt row in the GUI and does not use
   the prompts feature. Keep the single inactive Codex safeguard row exactly as
   it is. Never activate a preset and never add presets, with one exception: when
-  `prompts list -a codex` shows none, restore the safeguard with
+  `prompts list -a codex` shows none, obtain approval under the change protocol, then restore it with
   `cc-switch prompts import -a codex` and report the event. Claude's prompts
   table is intentionally empty; do not import there.
 - cc-switch-cli archive downloads can fail with a decode or timeout error for

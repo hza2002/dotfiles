@@ -56,8 +56,6 @@ restore_snapshot() {
 
 cleanup() {
     restore_snapshot || true
-    # Script-owned temp and staging dirs are not user data. Use the real rm so
-    # cleaning them does not feed this machine's Trash shim.
     [[ -z "$CLEANUP_DIR" ]] || /bin/rm -rf -- "$CLEANUP_DIR"
     if [[ $KEEP_STAGING -eq 0 && -n "$DEST_TMP_DIR" ]]; then
         /bin/rm -rf -- "$DEST_TMP_DIR"
