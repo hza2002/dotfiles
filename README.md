@@ -243,14 +243,13 @@ in every installed plugin directory.
 
 ## macOS Personal Utilities
 
-The `tools`, `chrome-icon`, and `ideavim` packages target personal macOS
+The `tools` and `chrome-icon` packages target personal macOS
 workstations. From the repository root, run `stow tools` to link
 `gruvifier`, `ricon`, `tmux-send-at`, and `ccswitch-update-check` into
 `~/.local/bin`. The agent-config skill maintains the CC Switch checker.
 
 Install the Homebrew formulas `uv` for `gruvifier` and `fileicon` for the
-icon utilities. Chrome Icon uses the `google-chrome` cask and JetBrains IDEs
-use `jetbrains-toolbox`. Running `gruvifier` invokes `gruvbox-factory@latest`
+icon utilities. Chrome Icon uses the `google-chrome` cask. Running `gruvifier` invokes `gruvbox-factory@latest`
 through `uvx`. The directories `~/Pictures/icons` and `~/Pictures/unreviewed`
 are user-owned machine state.
 
@@ -262,9 +261,7 @@ From the repository root, link Chrome Icon with
 `~/.local/libexec/install-chrome-icon-agent` to render the current home directory
 into `~/Library/LaunchAgents/com.ghot.chrome-custom-icon.plist`. Register that
 generated plist in the current GUI domain and verify the LaunchAgent. The
-generated plist is machine state and is not stored in Git. After installing the
-selected JetBrains IDEs, install the `IdeaVIM` and `IdeaVimExtension` plugins in
-each IDE, link IdeaVim, and reload `.ideavimrc`.
+generated plist is machine state and is not stored in Git.
 
 Run `gruvifier` and `ricon` only on explicit request. They modify images
 and application icons respectively, and `ricon` requests elevated access.

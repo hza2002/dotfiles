@@ -71,7 +71,7 @@ TMUX_SOCKET="dotfiles-check-$$"
 FAILED=()
 
 COMMON_PACKAGES=(agent-config bat btop cx-cli gnupg nvim starship tmux yazi zsh)
-MACOS_PACKAGES=(chrome-icon tools ghostty ideavim sketchybar yabai "${COMMON_PACKAGES[@]}")
+MACOS_PACKAGES=(chrome-icon tools ghostty sketchybar yabai "${COMMON_PACKAGES[@]}")
 
 cleanup() {
   tmux -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true

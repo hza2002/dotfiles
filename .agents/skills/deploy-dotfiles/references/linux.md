@@ -44,7 +44,7 @@ Codex providers.
 Read the current README contracts before selecting providers. The normal
 headless profile is `bat btop cx-cli gnupg nvim starship tmux yazi zsh`; omit `gnupg` on
 a host that does not sign commits, and do not deploy macOS-only, GUI-only,
-`tools`, `chrome-icon`, IdeaVim, Raycast, Yabai, SketchyBar, or Ghostty packages to a
+`tools`, `chrome-icon`, Raycast, Yabai, SketchyBar, or Ghostty packages to a
 server.
 
 - Use `apt` for approved stable system dependencies.
