@@ -260,7 +260,7 @@ export default function Service() {
                   }
                 />
               ) : null}
-              {canStopService(service, status.state) && !isPending ? (
+              {canStopService(service) && !isPending ? (
                 <Action
                   title={`Stop ${service.title}`}
                   icon={Icon.Stop}

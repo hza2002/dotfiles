@@ -7,6 +7,7 @@ test("service actions follow the health-state policy", async () => {
     "../src/service-actions.ts"
   );
   const service = {
+    group: "local",
     start: { type: "command" },
     stop: { type: "command" },
   };
@@ -16,10 +17,9 @@ test("service actions follow the health-state policy", async () => {
   assert.equal(canStartService(service, "error"), false);
   assert.equal(canStartService(service, "unknown"), false);
 
-  assert.equal(canStopService(service, "running"), true);
-  assert.equal(canStopService(service, "error"), true);
-  assert.equal(canStopService(service, "unavailable"), false);
-  assert.equal(canStopService(service, "unknown"), false);
+  assert.equal(canStopService(service), true);
+  assert.equal(canStopService({ ...service, stop: undefined }), false);
+  assert.equal(canStopService({ ...service, group: "remote" }), false);
 
   assert.equal(canRestartService(service, "running"), true);
   assert.equal(canRestartService(service, "error"), true);

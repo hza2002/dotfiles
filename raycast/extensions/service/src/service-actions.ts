@@ -17,9 +17,6 @@ export function canRestartService(
   );
 }
 
-export function canStopService(
-  service: ServiceConfig,
-  state: ServiceState,
-): boolean {
-  return (state === "running" || state === "error") && Boolean(service.stop);
+export function canStopService(service: ServiceConfig): boolean {
+  return service.group === "local" && Boolean(service.stop);
 }
