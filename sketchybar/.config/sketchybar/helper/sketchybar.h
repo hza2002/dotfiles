@@ -18,6 +18,7 @@ typedef char *env;
 
 #define MACH_HANDLER(name) void name(env env)
 typedef MACH_HANDLER(mach_handler);
+typedef mach_msg_timeout_t mach_next_timeout(void);
 
 struct mach_message {
   mach_msg_header_t header;
@@ -115,17 +116,13 @@ static inline mach_port_t mach_get_bs_port(void) {
 
 static inline mach_msg_return_t mach_receive_message(mach_port_t port,
                                                      struct mach_buffer *buffer,
-                                                     bool timeout) {
+                                                     mach_msg_timeout_t timeout) {
   *buffer = (struct mach_buffer){0};
-  mach_msg_return_t msg_return;
-  if (timeout)
-    msg_return =
-        mach_msg(&buffer->message.header, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0,
-                 sizeof(struct mach_buffer), port, 100, MACH_PORT_NULL);
-  else
-    msg_return = mach_msg(&buffer->message.header, MACH_RCV_MSG, 0,
-                          sizeof(struct mach_buffer), port,
-                          MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+  mach_msg_option_t options = MACH_RCV_MSG;
+  if (timeout > 0) options |= MACH_RCV_TIMEOUT;
+  mach_msg_return_t msg_return =
+      mach_msg(&buffer->message.header, options, 0,
+               sizeof(struct mach_buffer), port, timeout, MACH_PORT_NULL);
 
   if (msg_return != MACH_MSG_SUCCESS) {
     if (msg_return != MACH_RCV_TIMED_OUT) {
@@ -179,7 +176,7 @@ static inline bool mach_send_message(mach_port_t port, const char *message,
 
   struct mach_buffer buffer = {0};
   mach_msg_return_t receive_result =
-      mach_receive_message(response_port, &buffer, true);
+      mach_receive_message(response_port, &buffer, 100);
   if (receive_result == MACH_MSG_SUCCESS) {
     mach_msg_destroy(&buffer.message.header);
     success = true;
@@ -200,7 +197,8 @@ cleanup_port:
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 static inline bool mach_server_begin(struct mach_server *mach_server,
                                      mach_handler handler,
-                                     char *bootstrap_name) {
+                                     char *bootstrap_name,
+                                     mach_next_timeout next_timeout) {
   mach_server->task = mach_task_self();
 
   kern_return_t kr = mach_port_allocate(mach_server->task,
@@ -240,8 +238,15 @@ static inline bool mach_server_begin(struct mach_server *mach_server,
   struct mach_buffer buffer;
   unsigned int receive_failures = 0;
   while (mach_server->is_running) {
+    // Run due work before every receive, including during bursts of events.
+    mach_msg_timeout_t timeout = next_timeout();
     mach_msg_return_t receive_result =
-        mach_receive_message(mach_server->port, &buffer, false);
+        mach_receive_message(mach_server->port, &buffer, timeout);
+
+    if (receive_result == MACH_RCV_TIMED_OUT) {
+      receive_failures = 0;
+      continue;
+    }
 
     if (receive_result != MACH_MSG_SUCCESS) {
       receive_failures++;
@@ -307,7 +312,9 @@ static inline bool sketchybar(const char *message) {
 }
 
 static inline void event_server_begin(mach_handler event_handler,
-                                      char *bootstrap_name) {
-  if (!mach_server_begin(&g_mach_server, event_handler, bootstrap_name))
+                                      char *bootstrap_name,
+                                      mach_next_timeout next_timeout) {
+  if (!mach_server_begin(&g_mach_server, event_handler, bootstrap_name,
+                         next_timeout))
     exit(2);
 }

@@ -33,6 +33,21 @@ static void log_exit(void) {
   if (g_last_signal == 0) helper_log("exiting normally");
 }
 
+static uint64_t milliseconds(void) {
+  return clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1000000;
+}
+
+static mach_msg_timeout_t battery_timeout(void) {
+  if (!g_battery.hide_at) return 0;
+  uint64_t now = milliseconds();
+  battery_tick(&g_battery, now);
+  if (g_battery.command[0]) sketchybar(g_battery.command);
+  uint64_t next = g_battery.retry_at ? g_battery.retry_at : g_battery.hide_at;
+  if (!next) return 0;
+  now = milliseconds();
+  return next > now ? (mach_msg_timeout_t)(next - now) : 1;
+}
+
 void handler(env env) {
   if (!env) {
     helper_log("handler called with null env");
@@ -66,7 +81,19 @@ void handler(env env) {
     if (strlen(g_fan.command) > 0)
       sketchybar(g_fan.command);
   } else if (strcmp(name, "battery") == 0) {
-    battery_update(&g_battery);
+    int pct;
+    bool on_ac, charging;
+    const char *sender = env_get_value_for_key(env, "SENDER");
+    const char *info = env_get_value_for_key(env, "INFO");
+    if (!battery_sample(&pct, &on_ac, &charging)) {
+      if (g_battery.pct < 0 || strcmp(sender, "power_source_change") ||
+          (strcmp(info, "AC") && strcmp(info, "BATTERY"))) return;
+      pct = g_battery.pct;
+      on_ac = !strcmp(info, "AC");
+      charging = false;
+    }
+    battery_event(&g_battery, sender, info, milliseconds(),
+                  pct, on_ac, charging);
     if (strlen(g_battery.command) > 0)
       sketchybar(g_battery.command);
   } else if (strcmp(name, "calendar") == 0) {
@@ -79,6 +106,12 @@ void handler(env env) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 2 && !strcmp(argv[1], "--battery-adapter")) {
+    char brief[96], detail[128];
+    if (!battery_adapter_read(brief, sizeof(brief), detail, sizeof(detail))) return 1;
+    puts(detail);
+    return 0;
+  }
   atexit(log_exit);
   signal(SIGTERM, handle_signal);
   signal(SIGINT, handle_signal);
@@ -101,6 +134,6 @@ int main(int argc, char **argv) {
   battery_init(&g_battery);
   calendar_init(&g_calendar);
 
-  event_server_begin(handler, argv[1]);
+  event_server_begin(handler, argv[1], battery_timeout);
   return 0;
 }

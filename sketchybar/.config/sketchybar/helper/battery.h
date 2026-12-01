@@ -4,17 +4,24 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
+#include "adapter.h"
+#include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct battery {
-  char command[256];
+  char command[512];
+  int pct;
+  int source;  // Last power event or baseline: -1 unknown, 0 battery, 1 AC.
+  char brief[96];
+  uint64_t hide_at;
+  uint64_t retry_at;
 };
 
 static inline void battery_init(struct battery *b) {
-  b->command[0] = '\0';
+  *b = (struct battery){ .pct = -1, .source = -1 };
 }
 
 static inline int battery_cf_int(CFDictionaryRef d, CFStringRef key, int def) {
@@ -56,11 +63,11 @@ static inline const char *battery_color_for(int pct) {
   return getenv("PURPLE_HARD");
 }
 
-static inline void battery_update(struct battery *b) {
+static inline bool battery_sample(int *pct_out, bool *ac_out, bool *charging_out) {
   CFTypeRef blob = IOPSCopyPowerSourcesInfo();
-  if (!blob) return;
+  if (!blob) return false;
   CFArrayRef list = IOPSCopyPowerSourcesList(blob);
-  if (!list) { CFRelease(blob); return; }
+  if (!list) { CFRelease(blob); return false; }
 
   int pct = -1;
   bool charging = false;
@@ -83,28 +90,76 @@ static inline void battery_update(struct battery *b) {
   CFRelease(list);
   CFRelease(blob);
 
-  if (pct < 0) { b->command[0] = '\0'; return; }
+  if (pct < 0) return false;
+  *pct_out = pct;
+  *ac_out = on_ac;
+  *charging_out = charging;
+  return true;
+}
 
-  const char *icon;
-  const char *color;
-  if (charging || on_ac) {
-    icon  = getenv("BATTERY_CHARGING");
-    color = getenv("AQUA_HARD");
-  } else {
-    icon  = battery_icon_for(pct);
-    color = battery_color_for(pct);
-  }
-  if (!icon  || !icon[0])  icon  = "?";
-  if (!color || !color[0]) color = "0xffffffff";
+static inline void battery_format_label(const struct battery *b, char *label, size_t size) {
+  snprintf(label, size, "%02d%%%s%s", b->pct, b->brief[0] ? "  " : "", b->brief);
+}
 
-  // Two-digit width: original shell plugin padded <10% with a leading 0.
-  if (pct < 10) {
-    snprintf(b->command, sizeof(b->command),
-             "--set battery icon=%s icon.color=%s label=0%d%%",
-             icon, color, pct);
-  } else {
-    snprintf(b->command, sizeof(b->command),
-             "--set battery icon=%s icon.color=%s label=%d%%",
-             icon, color, pct);
+static inline void battery_event(struct battery *b, const char *sender,
+                                 const char *info, uint64_t now,
+                                 int pct, bool on_ac, bool charging) {
+  bool reset = !strcmp(sender, "forced") || !strcmp(sender, "system_woke");
+  bool power = !strcmp(sender, "power_source_change");
+  int source = on_ac;
+  if (power && !strcmp(info, "AC")) source = 1;
+  if (power && !strcmp(info, "BATTERY")) source = 0;
+  bool changed = power && b->source >= 0 && source != b->source;
+  if (reset || power || b->source < 0) b->source = source;
+  b->pct = pct;
+
+  if (reset || changed) {
+    b->brief[0] = 0;
+    b->retry_at = b->hide_at = 0;
   }
+  if (changed) {
+    b->hide_at = now + (source ? 4000 : 2000);
+    char detail[128];
+    if (!source) {
+      snprintf(b->brief, sizeof(b->brief), "电池供电");
+    } else {
+      enum battery_adapter_kind kind =
+          battery_adapter_read(b->brief, sizeof(b->brief), detail, sizeof(detail));
+      if (kind == BATTERY_ADAPTER_NONE) snprintf(b->brief, sizeof(b->brief), "已接入电源");
+      if (kind != BATTERY_ADAPTER_PD) b->retry_at = now + 500;
+    }
+  }
+
+  bool plugged = power ? source : (source || charging);
+  const char *icon = plugged ? getenv("BATTERY_CHARGING") : battery_icon_for(pct);
+  const char *color = plugged ? getenv("AQUA_HARD") : battery_color_for(pct);
+  char label[128];
+  battery_format_label(b, label, sizeof(label));
+  snprintf(b->command, sizeof(b->command),
+           "%s--set battery icon=%s icon.color=%s label=\"%s\"%s",
+           changed ? "--animate tanh 30 " : "", icon && *icon ? icon : "?",
+           color && *color ? color : "0xffffffff", label,
+           (reset || changed) ? " popup.drawing=off --set battery.adapter drawing=off" : "");
+}
+
+// Called only when the Mach loop has an armed deadline. A newer event
+// replaces both deadlines before the loop waits again.
+static inline void battery_tick(struct battery *b, uint64_t now) {
+  b->command[0] = 0;
+  if (!b->hide_at) return;
+  if (now >= b->hide_at) {
+    b->retry_at = b->hide_at = 0;
+    b->brief[0] = 0;
+  } else if (b->retry_at && now >= b->retry_at) {
+    b->retry_at = 0;
+    char brief[sizeof(b->brief)], detail[128];
+    if (!battery_adapter_read(brief, sizeof(brief), detail, sizeof(detail)) ||
+        !strcmp(brief, b->brief)) return;
+    snprintf(b->brief, sizeof(b->brief), "%s", brief);
+  } else {
+    return;
+  }
+  char label[128];
+  battery_format_label(b, label, sizeof(label));
+  snprintf(b->command, sizeof(b->command), "--animate tanh 30 --set battery label=\"%s\"", label);
 }

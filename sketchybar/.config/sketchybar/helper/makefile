@@ -1,7 +1,7 @@
 
 OUTPUT ?= helper
 SOURCES := helper.c thermal_state.m
-HEADERS := battery.h calendar.h cpu.h fan.h memory.h network.h smc.h temperature.h thermal_state.h power.h sketchybar.h
+HEADERS := adapter.h battery.h calendar.h cpu.h fan.h memory.h network.h smc.h temperature.h thermal_state.h power.h sketchybar.h
 
 .PHONY: all
 all: $(OUTPUT)

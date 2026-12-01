@@ -5,7 +5,7 @@
 
 open_popup() {
   BATTERY_INFO="$(pmset -g batt)"
-  local parsed
+  local parsed adapter_detail adapter_drawing=off
   parsed=$(awk -F'; ' '/InternalBattery/ {
     states = states $2 "\n"
     split($3, estimate, " ")
@@ -28,19 +28,29 @@ open_popup() {
   ESTIMATE_LABEL="暂无估算"
 
   if [[ "$BATTERY_INFO" == *'AC Power'* ]]; then
-    case "$STATE" in
-      *charged*) STATUS="已充满" ;;
-      *"finishing charge"*) STATUS="充电中" ;;
-      *) STATUS="充电中" ;;
-    esac
-
-    if [ "$ESTIMATE" = "0:00" ] && [ "$STATUS" != "已充满" ]; then
-      ESTIMATE_LABEL="即将充满"
-    elif [ "$HAS_ESTIMATE" = "true" ] && [ "$STATUS" != "已充满" ]; then
-      ESTIMATE_LABEL="$ESTIMATE 后满"
-    elif [ "$STATUS" = "已充满" ]; then
-      ESTIMATE_LABEL="无需充电"
+    local helper="${BASH_SOURCE[0]%/*}/../helper/helper"
+    if [ -x "$helper" ] && adapter_detail="$("$helper" --battery-adapter)" &&
+       [ -n "$adapter_detail" ]; then
+      adapter_drawing=on
     fi
+    case "$STATE" in
+      charged|"fully charged")
+        STATUS="已充满"
+        ESTIMATE_LABEL="无需充电"
+        ;;
+      charging|"finishing charge")
+        STATUS="充电中"
+        if [ "$ESTIMATE" = "0:00" ]; then
+          ESTIMATE_LABEL="即将充满"
+        elif [ "$HAS_ESTIMATE" = "true" ]; then
+          ESTIMATE_LABEL="$ESTIMATE 后满"
+        fi
+        ;;
+      *)
+        STATUS="已接入电源"
+        ESTIMATE_LABEL="未充电"
+        ;;
+    esac
   else
     STATUS="电池供电"
     if [ "$HAS_ESTIMATE" = "true" ]; then
@@ -48,7 +58,8 @@ open_popup() {
     fi
   fi
 
-  sketchybar --set battery.status label="$STATUS: $ESTIMATE_LABEL" \
+  sketchybar --set battery.status label="${STATUS}：${ESTIMATE_LABEL}" \
+             --set battery.adapter drawing="$adapter_drawing" label="$adapter_detail" \
              --set battery popup.drawing=on
 }
 
