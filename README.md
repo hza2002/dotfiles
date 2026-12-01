@@ -126,13 +126,10 @@ truth for which plugins are enabled.
 
 ## cx-cli
 
-The cross-platform [cx-cli](cx-cli/.local/bin/cx.py) Stow package installs
-`cx` in `~/.local/bin` and requires Python 3. Run `cx` for quotas,
-`cx <account>` for details and interactive re-login, and `cx current` for
-the active account. `cx use <account>` switches directly
-and restarts the Codex app-server. If either command fails, it queries quota
-and offers re-login only when CC Switch reports an expired login. For an
-existing Zsh installation, run `stow cx-cli` from the repository root.
+The [cx-cli package guide](cx-cli/.local/share/doc/cx/README.md) covers
+live Codex quota queries, account switching, and local diagnostics.
+Run `stow cx-cli` from the repository root to install the Python 3 command
+in `~/.local/bin` and the guide in `~/.local/share/doc/cx`.
 
 ## Starship
 

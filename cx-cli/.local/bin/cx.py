@@ -1,25 +1,91 @@
 #!/usr/bin/env python3
 """Query Codex quotas and switch CC Switch providers."""
+import fcntl
 import json
 import math
 import os
-import shlex
+import re
+import stat
 import subprocess
 import sys
 import termios
 import time
 import tty
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from contextlib import ExitStack
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 ACCOUNTS = {key: "OpenAI " + key.title() for key in ("pro", "plus", "apple")}
 PROVIDER = ["cc-switch", "--app", "codex", "provider"]
 RESTART = ["codex", "app-server", "daemon", "restart"]
 USAGE = """用法：
-  cx [pro|plus|apple]   查询额度，默认显示全部账号
+  cx [pro|plus|apple]   实时查询额度，默认逐个查询全部账号
   cx current            查看当前账号
-  cx use <账号>         切换账号并重启 app-server"""
+  cx use <账号>         切换账号并重启 app-server
+
+查询和切换前请关闭 CC Switch 图形界面。
+诊断日志：~/.local/state/cx/events-*.jsonl"""
+
+
+RETENTION_DAYS = 14
+MAX_FILE_BYTES = 1024 * 1024
+JOURNAL_NAME = re.compile(r"events-(\d{4}-\d{2}-\d{2})(?:\.previous)?\.jsonl")
+
+_directory = None
+
+
+def prune_journal(directory_fd):
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=RETENTION_DAYS - 1)).isoformat()
+    for name in os.listdir(directory_fd):
+        match = JOURNAL_NAME.fullmatch(name)
+        if match and match[1] < cutoff:
+            os.unlink(name, dir_fd=directory_fd)
+
+
+def write_event(action, **fields):
+    """Append a diagnostic using only caller-provided, vetted fields."""
+    if _directory is None:
+        return
+    now = datetime.now(timezone.utc)
+    stem = f"events-{now.date()}"
+    name = stem + ".jsonl"
+    record = json.dumps(
+        {**fields, "time": now.isoformat(timespec="milliseconds"), "event": action, "pid": os.getpid()},
+        ensure_ascii=True,
+        separators=(",", ":"),
+    ).encode("ascii") + b"\n"
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, 0o600, dir_fd=_directory), "ab") as log:
+        info = os.fstat(log.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
+            raise PermissionError("cx journal file must be private and owned by the user")
+        if info.st_size + len(record) <= MAX_FILE_BYTES:
+            log.write(record)
+            return
+    os.replace(name, stem + ".previous.jsonl", src_dir_fd=_directory, dst_dir_fd=_directory)
+    with os.fdopen(os.open(name, flags | os.O_EXCL, 0o600, dir_fd=_directory), "ab") as log:
+        log.write(record)
+
+
+_journal_failed = False
+_lock_fd = None
+
+
+def event(action, **fields):
+    global _journal_failed
+    if not _journal_failed:
+        try:
+            write_event(action, **fields)
+        except OSError:
+            _journal_failed = True
+            diagnostic("cx: 本次诊断日志写入失败", 33)
+
+
+def child_lock(args):
+    # A surviving cc-switch writer must retain the lock if cx is killed.
+    return (_lock_fd,) if args[0] == "cc-switch" and _lock_fd is not None else ()
 
 
 def color(text, code, stream=sys.stdout):
@@ -75,11 +141,12 @@ class Failure(Exception):
 
 
 def capture(args):
-    return subprocess.run(args, capture_output=True, text=True)
+    return subprocess.run(args, capture_output=True, text=True, pass_fds=child_lock(args))
 
 
 def providers():
     result = capture(PROVIDER + ["list"])
+    event("provider_list", returncode=result.returncode)
     if result.returncode:
         raise Failure(result.stderr.strip() or "读取服务商列表失败")
     ids = {}
@@ -96,15 +163,20 @@ def providers():
 def gui_closed(action):
     args = ["-f", r"CC Switch[.]app"] if sys.platform == "darwin" else ["-x", "cc-switch"]
     result = capture(["pgrep", *args])
+    if result.returncode != 1:
+        event("gui_check", outcome="running" if result.returncode == 0 else "failed")
     if result.returncode == 0:
         raise Failure("请先关闭 CC Switch 图形界面，再" + action)
     if result.returncode != 1:
         raise Failure(result.stderr.strip() or "无法确认 CC Switch 图形界面是否已关闭")
 
 
-def run_visible(args):
+def run_visible(args, action, account=None):
     # Keep interactive device login attached to stdin and send its UI to stderr.
-    return subprocess.run(args, stdout=sys.stderr).returncode == 0
+    event(action, outcome="started", account=account)
+    result = subprocess.run(args, stdout=sys.stderr, pass_fds=child_lock(args))
+    event(action, returncode=result.returncode, account=account)
+    return result.returncode == 0
 
 
 class SwitchFailure(Failure):
@@ -115,7 +187,7 @@ class SwitchFailure(Failure):
 
 def restart_server(context):
     try:
-        if run_visible(RESTART):
+        if run_visible(RESTART, "restart"):
             return
     except OSError as exc:
         diagnostic(f"cx: {exc}")
@@ -124,7 +196,7 @@ def restart_server(context):
 
 def switch(name, restart):
     gui_closed("切换服务商")
-    if not run_visible(PROVIDER + ["switch", name]):
+    if not run_visible(PROVIDER + ["switch", name], "switch", name):
         raise SwitchFailure("切换服务商失败：" + name, switched=False)
     if restart:
         try:
@@ -135,7 +207,33 @@ def switch(name, restart):
 
 
 def quota(provider_id, name):
-    result = capture(PROVIDER + ["quota", provider_id, "--json"])
+    start = time.monotonic()
+    fields = {"account": name.split()[-1].lower()}
+    event("quota", **fields, outcome="started")
+    outcome = "query_failed"
+    try:
+        gui_closed("查询额度")
+        result = capture(PROVIDER + ["quota", provider_id, "--json"])
+        fields["returncode"] = result.returncode
+        outcome = "invalid_response"
+        data = parse_quota(result, name)
+        reason = error(data)
+        if not reason:
+            outcome = "ok"
+        elif data["status"] == "login_expired":
+            outcome = "login_expired"
+        elif reason.startswith("Codex OAuth access token expired or rejected."):
+            outcome = "access_rejected"
+        elif "网络错误" in reason or "network error" in reason.lower() or "timeout" in reason.lower():
+            outcome = "network_error"
+        else:
+            outcome = "query_failed"
+        return data
+    finally:
+        event("quota", **fields, outcome=outcome, duration_ms=int((time.monotonic() - start) * 1000))
+
+
+def parse_quota(result, name):
     try:
         data = json.loads(result.stdout)
     except ValueError:
@@ -150,6 +248,10 @@ def quota(provider_id, name):
         info = (data.get("result") or {}).get("quota")
         if not isinstance(info, dict) or not isinstance(info.get("success"), bool):
             raise Failure("无法验证额度响应")
+    # CC Switch 5.11.4 also maps transport and storage failures to login_expired.
+    if (data["status"] == "login_expired"
+            and error(data) != "Codex OAuth token unavailable: Refresh Token 失效或已过期"):
+        data["status"] = "query_failed"
     return data
 
 
@@ -184,25 +286,25 @@ def footer():
 
 def summary(ids, current):
     failures = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        jobs = {key: pool.submit(quota, ids[name], name) for key, name in ACCOUNTS.items()}
-        print(cell("  账号", 8, False), "5小时剩余", "距重置", "7天剩余", "距重置", "重置额度", sep="  ")
-        now = time.time()
-        for key, job in jobs.items():
-            active = ids[ACCOUNTS[key]] == current
-            label = cell(("* " if active else "  ") + key, 8, False)
-            expired = False
-            try:
-                data = job.result()
-                if error(data):
-                    expired = data["status"] == "login_expired"
-                    raise Failure()
-                h5, reset5, d7, reset7, count = values(data, now)
-                line = "  ".join((h5, reset5, d7, reset7, cell(count, 8)))
-            except (Failure, ValueError, KeyError, TypeError, AttributeError):
-                line = color("登录已过期", 33) if expired else color("查询失败", 31)
-                failures.append((key, expired))
-            print(color(label, 36) if active else label, line, sep="  ")
+    print(cell("  账号", 8, False), "5小时剩余", "距重置", "7天剩余", "距重置", "重置额度", sep="  ")
+    now = time.time()
+    for key, name in ACCOUNTS.items():
+        active = ids[name] == current
+        label = cell(("* " if active else "  ") + key, 8, False)
+        expired = False
+        try:
+            data = quota(ids[name], name)
+            if error(data):
+                expired = data["status"] == "login_expired"
+                raise Failure()
+            h5, reset5, d7, reset7, count = values(data, now)
+            line = "  ".join((h5, reset5, d7, reset7, cell(count, 8)))
+        except (Failure, ValueError, KeyError, TypeError, AttributeError) as exc:
+            if not isinstance(exc, Failure):
+                event("render", account=key, outcome="invalid_response")
+            line = color("登录已过期", 33) if expired else color("查询失败", 31)
+            failures.append((key, expired))
+        print(color(label, 36) if active else label, line, sep="  ")
     print()
     footer()
     for key, expired in failures:
@@ -230,12 +332,14 @@ def relogin(name, provider_id, data):
         return None
     login = ["cc-switch", "auth", "login", "-a", "codex", "--account-id", account_id]
     if not sys.stdin.isatty():
-        raise Failure("请运行：" + shlex.join(login))
+        key = next(key for key, provider in ACCOUNTS.items() if provider == name)
+        raise Failure(f"请在交互终端运行 cx {key} 重新登录")
     gui_closed("重新登录")
     if not confirm(name):
+        event("login", account=name, outcome="declined")
         return None
     gui_closed("重新登录")
-    if not run_visible(login):
+    if not run_visible(login, "login", name):
         raise Failure("重新登录失败")
     data = quota(provider_id, name)
     verification = error(data)
@@ -267,9 +371,58 @@ def detail(name, provider_id, active):
 
 
 def main(args):
+    global _lock_fd, _directory, _journal_failed
     if args in (["help"], ["--help"], ["-h"]):
         print(USAGE)
         return 0
+    # Each cc-switch quota subprocess may refresh and rewrite the whole account store.
+    lock_dir = Path.home() / ".local/state/cx"
+    lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    started = time.monotonic()
+    with ExitStack() as stack:
+        directory = os.open(lock_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, directory)
+        if os.fstat(directory).st_uid != os.getuid():
+            raise Failure("cx 状态目录的所有者异常")
+        os.fchmod(directory, 0o700)
+        flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+        # Concurrent openat(O_CREAT | O_NOFOLLOW) can spuriously fail on macOS.
+        try:
+            lock_fd = os.open("operation.lock", flags | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+        except FileExistsError:
+            lock_fd = os.open("operation.lock", flags, dir_fd=directory)
+        lock = stack.enter_context(os.fdopen(lock_fd, "r+"))
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise Failure("cx 锁文件异常")
+        os.fchmod(lock.fileno(), 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _lock_fd = lock.fileno()
+        try:
+            prune_journal(directory)
+            _directory = directory
+            _journal_failed = False
+        except OSError:
+            diagnostic("cx: 本次诊断日志不可用", 33)
+        command = args[0].lower() if args else "all"
+        if command not in (*ACCOUNTS, "all", "current", "use", "use-provider"):
+            command = "other"
+        event("command", command=command, outcome="started",
+              wait_ms=int((time.monotonic() - started) * 1000))
+        code = 1
+        try:
+            code = run(args)
+            return code
+        except KeyboardInterrupt:
+            code = 130
+            raise
+        finally:
+            event("command", command=command, returncode=code)
+            _lock_fd = None
+            _directory = None
+
+
+def run(args):
     if len(args) == 2 and args[0] == "use-provider" and args[1] in ("DeepSeek", "Rutaceae", "h3c"):
         switch(args[1], restart=False)
         return 0
@@ -291,6 +444,8 @@ def main(args):
         diagnostic(f"cx: 未知账号 {args[0]}（可选 pro、plus、apple）")
         return 64
     ids, current = providers()
+    active_key = next((key for key, name in ACCOUNTS.items() if ids.get(name) == current and current), "other")
+    event("current", account=active_key)
     if show_current:
         label = next((f"{name} ({key})" for key, name in ACCOUNTS.items()
                       if name in ids and ids[name] == current), "未知（不属于 pro、plus、apple）")
@@ -304,7 +459,11 @@ def main(args):
     name = ACCOUNTS[key]
     active = ids[name] == current
     if not switching:
-        return detail(name, ids[name], active)
+        try:
+            return detail(name, ids[name], active)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            event("render", account=key, outcome="invalid_response")
+            raise
     if active:
         print(f"当前已是 {name}，无需重启 app-server")
     else:

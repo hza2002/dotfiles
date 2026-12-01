@@ -1,19 +1,22 @@
 """Exercise the installed CLI entry points with isolated command doubles."""
+import json
 import os
 import runpy
-from datetime import datetime, timezone
+import stat
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import pty
 import select
 import subprocess
 import tempfile
+import time
 import unittest
 import unicodedata
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parents[1] / ".local/bin"
 FAKE = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 cmd = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -30,17 +33,42 @@ if "list" in args:
         print(f"│   ┆ provider-{key} ┆ OpenAI {key} ┆ N/A │")
     print("→ Current: provider-Apple")
 elif "quota" in args:
+    if mode in ("overlap", "kill-overlap"):
+        guard = Path(os.environ["LOG"] + ".busy")
+        guard.mkdir()
+        try:
+            if mode == "kill-overlap":
+                release = Path(os.environ["LOG"] + ".release")
+                deadline = time.monotonic() + 10
+                while not release.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+            else:
+                time.sleep(0.15)
+        finally:
+            guard.rmdir()
+    if mode == "network":
+        print(json.dumps({"status":"login_expired","error":"Codex OAuth token unavailable: 网络错误: timeout",
+                          "target":{"kind":{"account_id":"auth-Plus"}}}))
+        sys.exit(0)
+    if mode == "access-rejected":
+        print(json.dumps({"status":"login_expired",
+                          "error":"Codex OAuth access token expired or rejected. Please re-login via cc-switch. (HTTP 401 Unauthorized)",
+                          "target":{"kind":{"account_id":"auth-Plus"}}}))
+        sys.exit(0)
+    if mode == "malformed-quota":
+        print(json.dumps({"status":"ok","result":{"quota":{"success":True,"tiers":[{}]}}}))
+        sys.exit(0)
     print("progress noise", file=sys.stderr)
     if mode == "bad-verification" and logged_in:
         print(json.dumps({"status": "ok"}))
         sys.exit(0)
     if mode == "ambiguous":
         print(json.dumps({"status":"error","error":"token expired?", "target":{"kind":{"account_id":"auth-Plus"}}}))
-        sys.exit(1)
+        sys.exit(0)
     if mode in ("expired", "switch-expired", "restart-expired", "bad-verification") and not logged_in:
-        print(json.dumps({"status":"login_expired","error":"expired",
+        print(json.dumps({"status":"login_expired","error":"Codex OAuth token unavailable: Refresh Token 失效或已过期",
               "target":{"kind":{"account_id":args[4].replace("provider-", "auth-")}}}))
-        sys.exit(1)
+        sys.exit(0)
     print(json.dumps({"status":"ok","result":{"quota":{"success":True}}}))
 elif "login" in args:
     Path(os.environ["LOG"] + ".login").touch()
@@ -61,7 +89,7 @@ class Commands(unittest.TestCase):
             path = Path(tmp.name) / name
             path.write_text(FAKE)
             path.chmod(0o755)
-        self.env = dict(os.environ, PATH=tmp.name + ":" + os.environ["PATH"], LOG=str(self.log))
+        self.env = dict(os.environ, HOME=tmp.name, PATH=tmp.name + ":" + os.environ["PATH"], LOG=str(self.log))
 
     def call(self, *args, mode=""):
         self.log.write_text("")
@@ -82,9 +110,96 @@ class Commands(unittest.TestCase):
         result = self.call("cx", "apple", mode="expired")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
-        self.assertIn("--account-id auth-Apple", result.stderr)
+        self.assertIn("cx apple", result.stderr)
         self.assertNotIn("cc-switch auth login", self.log.read_text())
         self.assertEqual(self.call("cx", "unknown").returncode, 64)
+
+    def test_concurrent_queries(self):
+        env = dict(self.env, MODE="overlap")
+        with subprocess.Popen([BIN / "cx"], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as overview:
+            result = subprocess.run([BIN / "cx", "plus"], env=env, capture_output=True, timeout=10)
+            _, overview_stderr = overview.communicate(timeout=10)
+            self.assertEqual((overview.returncode, result.returncode), (0, 0),
+                             (overview_stderr + result.stderr).decode(errors="replace"))
+
+    def test_lock_survives_cx_process_exit_while_quota_is_running(self):
+        guard = Path(str(self.log) + ".busy")
+        release = Path(str(self.log) + ".release")
+        with subprocess.Popen([BIN / "cx", "pro"], env=dict(self.env, MODE="kill-overlap"),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as first:
+            try:
+                deadline = time.monotonic() + 5
+                while not guard.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(guard.exists())
+                first.kill()
+                first.wait(timeout=5)
+                with subprocess.Popen([BIN / "cx", "plus"], env=dict(self.env, MODE="overlap"),
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as second:
+                    try:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            second.wait(timeout=0.5)
+                    finally:
+                        release.touch()
+                    self.assertEqual(second.wait(timeout=5), 0)
+            finally:
+                release.touch()
+                if first.poll() is None:
+                    first.kill()
+
+    def test_network_failure_and_gui(self):
+        result = self.call("cx", "plus", mode="network")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("timeout", result.stderr)
+        self.assertNotIn("重新登录", result.stderr)
+        result = self.call("cx", "plus", mode="gui")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("provider quota", self.log.read_text())
+
+    def test_private_journal(self):
+        self.assertEqual(self.call("cx", "plus").returncode, 0)
+        self.assertEqual(self.call("cx", "plus", mode="network").returncode, 1)
+        self.assertEqual(self.call("cx", "plus", mode="expired").returncode, 1)
+        result = self.call("cx", "plus", mode="access-rejected")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("重新登录", result.stderr)
+        self.assertEqual(self.call("cx", "plus", mode="malformed-quota").returncode, 1)
+        state = Path(self.env["HOME"]) / ".local/state/cx"
+        self.assertEqual(stat.S_IMODE(state.stat().st_mode), 0o700)
+        contents = []
+        for journal in sorted(state.glob("events-*.jsonl")):
+            self.assertEqual(stat.S_IMODE(journal.stat().st_mode), 0o600)
+            contents.append(journal.read_text())
+        raw = "".join(contents)
+        for secret in ("progress noise", "timeout", "auth-Plus", "provider-Plus"):
+            self.assertNotIn(secret, raw)
+        events = list(map(json.loads, raw.splitlines()))
+        quota_events = [event for event in events
+                        if event["event"] == "quota" and event["outcome"] != "started"]
+        self.assertEqual([(event["account"], event["outcome"], event["returncode"])
+                          for event in quota_events],
+                         [("plus", "ok", 0), ("plus", "network_error", 0),
+                          ("plus", "login_expired", 0), ("plus", "access_rejected", 0),
+                          ("plus", "ok", 0)])
+        self.assertTrue(all(event["duration_ms"] >= 0 for event in quota_events))
+        self.assertEqual([(event["account"], event["outcome"])
+                          for event in events if event["event"] == "render"],
+                         [("plus", "invalid_response")])
+
+    def test_journal_retention(self):
+        state = Path(self.env["HOME"]) / ".local/state/cx"
+        state.mkdir(mode=0o700, parents=True)
+        today = datetime.now(timezone.utc).date()
+        recent = state / f"events-{today - timedelta(days=5)}.jsonl"
+        expired = state / f"events-{today - timedelta(days=20)}.jsonl"
+        unrelated = state / "unrelated.jsonl"
+        for path in (recent, expired, unrelated):
+            path.touch(mode=0o600)
+        self.assertEqual(self.call("cx", "plus").returncode, 0)
+        self.assertTrue(recent.exists())
+        self.assertFalse(expired.exists())
+        self.assertTrue(unrelated.exists())
 
     def test_terminal_colors(self):
         for disabled in (False, True):
@@ -151,7 +266,7 @@ class Commands(unittest.TestCase):
         self.assertNotIn("auth login", result.stderr)
         result = self.call("cx", "use", "plus", mode="switch-expired")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("--account-id auth-Plus", result.stderr)
+        self.assertIn("cx plus", result.stderr)
         self.assertNotIn("cc-switch auth login", self.log.read_text())
 
     def interactive_login(self, args, mode, expected_status=0):
