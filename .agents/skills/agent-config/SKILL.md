@@ -77,7 +77,7 @@ never track it in this repository.
   works. Do not infer versions, flags, or install steps from this skill.
 - Before changing anything: `git status --short` in the repository; report
   uncommitted work and never treat it as approved.
-- Before any cc-switch write, confirm the GUI is closed with
+- Before writing CC Switch state through the CLI, confirm the GUI is closed with
   `pgrep -fl "CC Switch.app"` — the process binary is also named `cc-switch`,
   and a bare `pgrep "CC Switch"` misses it.
 - In this repository: `README.md` contracts, then `./check repo`. It validates
