@@ -7,7 +7,10 @@
 | `cx` | 逐个实时查询 pro、plus、apple，以星号标出当前账号 |
 | `cx plus` | 只查 plus 的实时额度、重置时间和可用重置额度；也可指定 pro 或 apple |
 | `cx current` | 查看当前账号，不发起额度查询 |
-| `cx use plus` | 切换到 plus 并重启 Codex app-server；已经是当前账号时跳过重启 |
+| `cx use plus` | 切换到 plus 并重启 Codex app-server。若已有未完成的重启，可运行同一命令重试 |
+
+目标账号已经生效且没有待处理的重启时，`cx use` 会直接返回。切换或重新登录
+中途退出时，`cx` 会保留待重启标记，直到 app-server 重启成功。
 
 ## 为什么逐个查询
 

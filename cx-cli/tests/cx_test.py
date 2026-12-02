@@ -16,7 +16,7 @@ from pathlib import Path
 
 BIN = Path(__file__).resolve().parents[1] / ".local/bin"
 FAKE = """#!/usr/bin/env python3
-import json, os, sys, time
+import json, os, signal, sys, time
 from pathlib import Path
 cmd = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -24,6 +24,7 @@ with open(os.environ["LOG"], "a") as out:
     print(cmd, *args, file=out)
 mode = os.environ.get("MODE")
 logged_in = Path(os.environ["LOG"] + ".login").exists()
+provider = Path(os.environ["LOG"] + ".provider")
 if cmd == "pgrep":
     sys.exit(0 if mode == "gui" else 2 if mode == "pgrep-error" else 1)
 if cmd == "codex":
@@ -31,7 +32,7 @@ if cmd == "codex":
 if "list" in args:
     for key in ("Pro", "Plus", "Apple"):
         print(f"│   ┆ provider-{key} ┆ OpenAI {key} ┆ N/A │")
-    print("→ Current: provider-Apple")
+    print("→ Current:", provider.read_text() if provider.exists() else "provider-Apple")
 elif "quota" in args:
     if mode in ("overlap", "kill-overlap"):
         guard = Path(os.environ["LOG"] + ".busy")
@@ -74,7 +75,12 @@ elif "login" in args:
     Path(os.environ["LOG"] + ".login").touch()
 elif "switch" in args:
     print("switch progress")
-    sys.exit(int(mode in ("switch-error", "ambiguous") or (mode in ("switch-expired", "bad-verification") and not logged_in)))
+    if mode in ("switch-error", "ambiguous") or (mode in ("switch-expired", "bad-verification") and not logged_in):
+        sys.exit(1)
+    if mode in ("restart-error", "interrupt-switch") or provider.exists():
+        provider.write_text("provider-" + args[-1].removeprefix("OpenAI "))
+    if mode == "interrupt-switch":
+        os.kill(os.getppid(), signal.SIGKILL)
 else:
     sys.exit(99)
 """
@@ -254,10 +260,50 @@ class Commands(unittest.TestCase):
                 self.assertIn("codex app-server daemon restart", result.stderr)
             if mode != "restart-error":
                 self.assertNotIn("daemon restart", log)
-        self.call("cx", "use", "apple")
+        self.call("cx", "use", "plus")
         self.assertNotIn("provider switch", self.log.read_text())
         self.assertEqual(self.call("cx", "use-provider", "DeepSeek").returncode, 0)
         self.assertNotIn("codex app-server", self.log.read_text())
+
+    def test_use_retries_a_pending_restart(self):
+        result = self.call("cx", "use", "plus", mode="restart-error")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("codex app-server daemon restart", result.stderr)
+        self.assertIn("运行 cx use plus 重试", result.stderr)
+        self.assertIn("OpenAI Plus", self.call("cx", "current").stdout)
+
+        result = self.call("cx", "use", "plus")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("app-server 已重启", result.stdout)
+        self.assertIn("codex app-server daemon restart", self.log.read_text())
+        self.assertNotIn("provider switch", self.log.read_text())
+
+        result = self.call("cx", "use", "plus")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("无需重启", result.stdout)
+        self.assertNotIn("daemon restart", self.log.read_text())
+
+    def test_use_recovers_when_cx_is_interrupted_after_switching(self):
+        result = self.call("cx", "use", "plus", mode="interrupt-switch")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("daemon restart", self.log.read_text())
+
+        result = self.call("cx", "use", "plus")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("app-server 已重启", result.stdout)
+        self.assertIn("codex app-server daemon restart", self.log.read_text())
+        self.assertNotIn("provider switch", self.log.read_text())
+
+    def test_switch_to_another_account_completes_a_pending_restart(self):
+        self.assertEqual(self.call("cx", "use", "plus", mode="restart-error").returncode, 1)
+        self.assertEqual(self.call("cx", "use-provider", "DeepSeek").returncode, 0)
+        self.assertNotIn("daemon restart", self.log.read_text())
+        self.assertEqual(self.call("cx", "use", "pro").returncode, 0)
+        log = self.log.read_text()
+        self.assertIn("provider switch OpenAI Pro", log)
+        self.assertIn("daemon restart", log)
+        self.assertEqual(self.call("cx", "use", "pro").returncode, 0)
+        self.assertNotIn("daemon restart", self.log.read_text())
 
     def test_switch_diagnosis(self):
         result = self.call("cx", "use", "plus", mode="ambiguous")

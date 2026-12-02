@@ -31,6 +31,7 @@ USAGE = """用法：
 RETENTION_DAYS = 14
 MAX_FILE_BYTES = 1024 * 1024
 JOURNAL_NAME = re.compile(r"events-(\d{4}-\d{2}-\d{2})(?:\.previous)?\.jsonl")
+RESTART_PENDING = "app-server-restart.pending"
 
 _directory = None
 
@@ -185,25 +186,55 @@ class SwitchFailure(Failure):
         self.switched = switched
 
 
-def restart_server(context):
+def restart_server(context, name):
+    account = next(key for key, provider in ACCOUNTS.items() if provider == name)
+    retry = f"运行 cx use {account} 重试"
     try:
         if run_visible(RESTART, "restart"):
+            try:
+                os.unlink(RESTART_PENDING, dir_fd=_directory)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                raise Failure(f"app-server 已重启，但无法清除待重启标记（{exc}）。{retry}。") from exc
             return
     except OSError as exc:
         diagnostic(f"cx: {exc}")
-    raise Failure(f"{context}，但 app-server 重启失败。可运行：{' '.join(RESTART)}")
+    raise Failure(f"{context}，但 app-server 重启失败（{' '.join(RESTART)}）。{retry}。")
+
+
+def mark_restart_pending():
+    # Record intent before changing settings so an interrupted cx can recover.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        os.close(os.open(RESTART_PENDING, flags, 0o600, dir_fd=_directory))
+    except FileExistsError:
+        pass
+
+
+def restart_pending():
+    try:
+        os.stat(RESTART_PENDING, dir_fd=_directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def restart_after_switch(name):
+    try:
+        restart_server(f"已切换到 {name}", name)
+    except Failure as exc:
+        raise SwitchFailure(str(exc), switched=True) from exc
+    print(f"已切换到 {name}，app-server 已重启")
 
 
 def switch(name, restart):
     gui_closed("切换服务商")
+    mark_restart_pending()
     if not run_visible(PROVIDER + ["switch", name], "switch", name):
         raise SwitchFailure("切换服务商失败：" + name, switched=False)
     if restart:
-        try:
-            restart_server(f"已切换到 {name}")
-        except Failure as exc:
-            raise SwitchFailure(str(exc), switched=True) from exc
-        print(f"已切换到 {name}，app-server 已重启")
+        restart_after_switch(name)
 
 
 def quota(provider_id, name):
@@ -325,7 +356,7 @@ def confirm(name):
         print(file=sys.stderr)
 
 
-def relogin(name, provider_id, data):
+def relogin(name, provider_id, data, *, active):
     kind = (data.get("target") or {}).get("kind") or {}
     account_id = kind.get("account_id")
     if data["status"] != "login_expired" or not isinstance(account_id, str) or not account_id.strip():
@@ -339,6 +370,8 @@ def relogin(name, provider_id, data):
         event("login", account=name, outcome="declined")
         return None
     gui_closed("重新登录")
+    if active:
+        mark_restart_pending()
     if not run_visible(login, "login", name):
         raise Failure("重新登录失败")
     data = quota(provider_id, name)
@@ -354,7 +387,7 @@ def detail(name, provider_id, active):
     reason = error(data)
     if reason:
         diagnostic("cx: " + reason, 33 if data["status"] == "login_expired" else 31)
-        data = relogin(name, provider_id, data)
+        data = relogin(name, provider_id, data, active=active)
         if data is None:
             return 1
     h5, reset5, d7, reset7, count = values(data, time.time())
@@ -364,7 +397,7 @@ def detail(name, provider_id, active):
     for credit in credits.get("credits") or []:
         print(f"    - {credit['title']}，到期时间 {stamp(credit.get('expiresAt'), '%Y-%m-%d %H:%M')}")
     if reason and active:
-        restart_server("重新登录已验证")
+        restart_server("重新登录已验证", name)
         print("app-server 已使用新登录凭据重启")
     footer()
     return 0
@@ -398,11 +431,12 @@ def main(args):
         os.fchmod(lock.fileno(), 0o600)
         fcntl.flock(lock, fcntl.LOCK_EX)
         _lock_fd = lock.fileno()
+        _directory = directory
+        _journal_failed = False
         try:
             prune_journal(directory)
-            _directory = directory
-            _journal_failed = False
         except OSError:
+            _journal_failed = True
             diagnostic("cx: 本次诊断日志不可用", 33)
         command = args[0].lower() if args else "all"
         if command not in (*ACCOUNTS, "all", "current", "use", "use-provider"):
@@ -464,27 +498,31 @@ def run(args):
         except (ValueError, KeyError, TypeError, AttributeError):
             event("render", account=key, outcome="invalid_response")
             raise
-    if active:
+    if active and not restart_pending():
         print(f"当前已是 {name}，无需重启 app-server")
-    else:
-        try:
+        return 0
+    try:
+        if active:
+            gui_closed("重试重启 app-server")
+            restart_after_switch(name)
+        else:
             switch(name, restart=True)
-        except SwitchFailure as exc:
-            diagnostic(f"cx: {exc}")
-            data = quota(ids[name], name)
-            if data["status"] != "login_expired":
-                reason = error(data)
-                if reason:
-                    diagnostic("cx: " + reason)
-                return 1
-            diagnostic("cx: 目标账号登录已过期", 33)
-            if relogin(name, ids[name], data) is None:
-                return 1
-            if exc.switched:
-                restart_server("重新登录已验证")
-                print("app-server 已使用新登录凭据重启")
-            else:
-                switch(name, restart=True)
+    except SwitchFailure as exc:
+        diagnostic(f"cx: {exc}")
+        data = quota(ids[name], name)
+        if data["status"] != "login_expired":
+            reason = error(data)
+            if reason:
+                diagnostic("cx: " + reason)
+            return 1
+        diagnostic("cx: 目标账号登录已过期", 33)
+        if relogin(name, ids[name], data, active=exc.switched) is None:
+            return 1
+        if exc.switched:
+            restart_server("重新登录已验证", name)
+            print("app-server 已使用新登录凭据重启")
+        else:
+            switch(name, restart=True)
     return 0
 
 
