@@ -86,6 +86,10 @@ system. Git and a repository-skill-aware agent are the only entry-point
 requirements; the skill handles platform-specific requirements and resumable
 deployment.
 
+For ongoing maintenance from this checkout, use the [agent-config skill](.agents/skills/agent-config/SKILL.md)
+for providers, instructions, and skills. Use the [Mole skill](.agents/skills/mole/SKILL.md)
+for macOS disk inspection, cleanup previews, and updates to its upstream snapshot.
+
 ## Zsh
 
 The Zsh package targets Zsh 5.9 or newer on macOS and Linux. macOS uses the
@@ -356,9 +360,9 @@ in their owning runtime directories and are not stored in Git.
 
 ## Ghostty
 
-Ghostty is the macOS terminal client and starts the `main` tmux session in
-`~/repo/scratch`, leaving `~/repo` as the project overview.
-Its deployment contract is Ghostty 1.3 or newer and the Homebrew cask
+Ghostty attaches to the `scratch` tmux session on macOS or creates it on
+first launch. Create `~/repo/scratch` to use it as the new session's working
+directory. The configuration requires tmux, Ghostty 1.3 or newer, and the Homebrew cask
 `font-jetbrains-maple-mono`. Read [`config`](ghostty/.config/ghostty/config) for
 the current terminal behavior and tmux key translations. The tracked cursor
 shader is configuration source; the combined shader retains the smear shader's

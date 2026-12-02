@@ -49,7 +49,7 @@ quit-after-last-window-closed = true
 # not brew and not the built-in updater
 auto-update = off
 
-# open Ghostty → attach the main tmux session, create it in the scratch workspace if absent.
+# Attach to the scratch tmux session or create it in ~/repo/scratch.
 # new-session -A is the canonical attach-or-create form and lets
 # tmux-continuum's auto-restore run on a fresh server.
 command = /bin/zsh --login -c "tmux new-session -A -s scratch -c ~/repo/scratch"

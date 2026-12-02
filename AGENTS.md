@@ -18,6 +18,10 @@ linking behavior (the `check` script, `.stowrc`), or when the user explicitly
 asks for repository-wide validation. Do not commit or push unless explicitly
 asked.
 
+For tmux tests, clear inherited `TMUX` and `TMUX_PANE` and select a private
+test socket explicitly on every tmux invocation, including cleanup. A
+temporary `HOME` alone still allows access to the user's active server.
+
 Installation tooling is a consumer of the dotfiles. It may install external
 dependencies, link selected packages, pause for manual steps, and verify the
 result, but it must not rewrite tracked configuration to make a machine pass.
@@ -31,3 +35,6 @@ Use `.agents/skills/agent-config` to maintain the cross-agent configuration
 stack: cc-switch providers, the unified system prompt and Waza rules, skills,
 and launch commands. Tracked skills live in `.agents/skills/`, mirrored in
 `.claude/skills/`.
+
+Use `.agents/skills/mole` for macOS cleanup, disk inspection, and maintenance
+of the tracked Mole skill snapshot.
