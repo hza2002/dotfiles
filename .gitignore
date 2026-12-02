@@ -1,7 +1,7 @@
 **/.DS_Store
 !/chrome-icon/.local/share/icons/
 nvim/.config/nvim/plugin
-yazi/.config/yazi/flavors/gruvbox-dark.yazi
+yazi/.config/yazi/flavors/
 yazi/.config/yazi/plugins
 .nvimlog
 /.claude/settings.local.json

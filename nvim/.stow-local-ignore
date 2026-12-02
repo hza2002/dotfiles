@@ -1,0 +1,10 @@
+# Keep Stow's default exclusions when adding package-local rules.
+RCS|CVS|_darcs
+\.(cvsignore|svn|hg|git|gitignore|gitmodules)
+.+,v
+\.\#.+|\#.*\#|.+~
+^/(README.*|LICENSE.*|COPYING)
+
+# Checkout-local files.
+^/\.config/nvim/plugin($|/)
+^/\.config/nvim/CHEATSHEET\.md$

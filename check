@@ -119,6 +119,58 @@ check_stow_profile() {
   stow --no-folding --target "$target" "$@"
 }
 
+check_stow_runtime_files() {
+  local source="$CHECK_ROOT/stow-source" target="$CHECK_ROOT/stow-runtime-home"
+  local package path
+  local -a runtime=(
+    nvim/.config/nvim/plugin/local.lua
+    nvim/.config/nvim/CHEATSHEET.md
+    yazi/.config/yazi/plugins/example.yazi/main.lua
+    yazi/.config/yazi/flavors/example.yazi/flavor.toml
+  )
+  local -a config=(nvim/.config/nvim/init.lua yazi/.config/yazi/package.toml)
+
+  require stow
+  mkdir -p "$source" "$target"
+  cp .stowrc "$source/"
+  for path in "${config[@]}"; do
+    mkdir -p "$source/${path%/*}"
+    cp "$path" "$source/$path"
+  done
+  for package in nvim yazi; do
+    if [[ -f "$package/.stow-local-ignore" ]]; then
+      cp "$package/.stow-local-ignore" "$source/$package/"
+    fi
+  done
+  for path in "${runtime[@]}"; do
+    mkdir -p "$source/${path%/*}"
+    printf 'checkout runtime\n' > "$source/$path"
+  done
+
+  cd "$source"
+  HOME="$target" stow --target "$target" nvim yazi
+  for path in "${runtime[@]}"; do
+    path="$target/${path#*/}"
+    if [[ -e "$path" || -L "$path" ]]; then
+      printf 'Stow deployed a runtime file: %s\n' "$path" >&2
+      return 1
+    fi
+    mkdir -p "${path%/*}"
+    printf 'device runtime\n' > "$path"
+  done
+
+  HOME="$target" stow --restow --target "$target" nvim yazi
+  for path in "${runtime[@]}"; do
+    path="$target/${path#*/}"
+    [[ -f "$path" && ! -L "$path" && $(cat "$path") == 'device runtime' ]] ||
+      { printf 'Stow changed a device runtime file: %s\n' "$path" >&2; return 1; }
+  done
+  for path in "${config[@]}"; do
+    [[ -L "$target/${path#*/}" && "$target/${path#*/}" -ef "$source/$path" ]] ||
+      { printf 'Missing Stow config link: %s\n' "$path" >&2; return 1; }
+  done
+}
+
 check_shell_syntax() {
   local scope=${1:-.} file first
 
@@ -513,6 +565,7 @@ check_syntax() {
 check_repository() {
   run "macOS Stow profile" check_stow_profile "$MACOS_HOME" "${MACOS_PACKAGES[@]}"
   run "Linux Stow profile" check_stow_profile "$LINUX_HOME" "${COMMON_PACKAGES[@]}"
+  run "Stow runtime files" check_stow_runtime_files
   check_syntax .
   run "agent skill layout" check_agent_skills
   run "agent instruction drift detection (temporary home)" python3 .agents/skills/agent-config/tests/instructions_test.py

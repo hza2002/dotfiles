@@ -1,0 +1,9 @@
+# Keep Stow's default exclusions when adding package-local rules.
+RCS|CVS|_darcs
+\.(cvsignore|svn|hg|git|gitignore|gitmodules)
+.+,v
+\.\#.+|\#.*\#|.+~
+^/(README.*|LICENSE.*|COPYING)
+
+# Installed by ya pkg install on the target.
+^/\.config/yazi/(plugins|flavors)($|/)

@@ -28,6 +28,15 @@ beside the links. An in-place write changes the linked source. An atomic
 replacement can turn the home link into a local file; review any differences
 before restoring the link.
 
+Neovim's `~/.config/nvim/plugin/` and `~/.config/nvim/CHEATSHEET.md`, and
+Yazi's `~/.config/yazi/plugins/` and `~/.config/yazi/flavors/`, belong to
+each device. Stow skips these paths even if a checkout contains generated
+files. On an existing installation, inspect the paths and their contents for
+old symlinks into this checkout. Restowing leaves those links in place.
+Back up any contents you want to keep, unlink only the checkout links, and
+restore the contents locally. For Yazi, `ya pkg install` restores the packages
+declared in `package.toml`. Preserve local files and links to other locations.
+
 When upgrading an existing Mac from the old `bin` and `automation/chrome-icon`
 layout, refresh the packages installed on that machine. For example:
 
