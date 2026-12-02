@@ -16,6 +16,10 @@ and any additions requested for that device. Each Raycast extension counts
 as its own module. A missing or partial installation on the agreed list is
 reported as incomplete.
 
+The repository includes configuration for multiple workflows. Choose optional
+integrations and development toolchains per device. Each selected module
+still needs the dependencies listed in its installation contract.
+
 Tracked dotfiles remain configuration source. Module-owned installers handle
 the few operations that need deterministic local behavior, while `./check`
 provides scoped checks and the repository-wide validation gate. Stow runs from
@@ -91,10 +95,7 @@ system `/bin/zsh`; installing a second Homebrew Zsh is unnecessary.
 The shell initializes Starship when it is installed. Starship
 configuration is owned by its separate package because Yazi consumes it too.
 
-Login shells expose the installed jenv shims to scripts and agents. Fnm selects
-the current project's Node version at startup and on directory changes; required
-versions must already be installed. Plugin updates only display reminders and
-run when explicitly requested.
+Plugin updates display reminders and run when explicitly requested.
 
 Read these files for the current behavior. Plugin names, aliases, key bindings,
 and optional tool paths are intentionally not duplicated here.
@@ -109,7 +110,6 @@ The deployment contract for this package is:
 - install [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh) and the custom plugins
   below by following each upstream repository's current installation and update
   instructions;
-- install Jenv, a default JDK, Gradle, Maven, Ant, and Miniconda;
 - stop for user input instead of replacing an unknown existing installation.
 
 | Plugin | Upstream repository |
@@ -128,6 +128,21 @@ The deployment contract for this package is:
 These repositories currently follow their upstream default branches; the
 dotfiles do not pin their commits. [`.zshrc`](zsh/.zshrc) remains the source of
 truth for which plugins are enabled.
+
+### Optional development toolchains
+
+Choose the toolchains a device needs and reuse its compatible installations.
+One Zsh package contains the integrations for all of them.
+
+| Integration | What to install and verify when selected |
+| --- | --- |
+| Java | Install the project JDKs. Choose jenv for per-project version selection and Gradle, Maven, or Ant individually when needed. With jenv, verify the selected JDK in a fresh login shell in the project directory. |
+| Conda | The shell loads the Miniconda hook on first use when the installation under `~/miniconda3` provides the command. An existing Conda function or another executable earlier in PATH takes precedence. Verify activation of a project environment. |
+| Node.js | Use fnm when the device needs per-project version selection. Install the required Node versions and verify selection at shell startup and on directory changes. |
+
+The shell also supports installed Rust/Cargo and uv-managed Python environments.
+Dependencies of a selected module still apply. For example, a Raycast extension
+can build with an existing compatible Node and npm installation.
 
 ## cx-cli
 

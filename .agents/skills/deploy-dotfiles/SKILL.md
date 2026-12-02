@@ -47,6 +47,8 @@ Inspect the repository and target read-only. Resolve:
   and network access to required upstreams;
 - existing dotfiles, repositories, symlinks, shell startup files, applications,
   services, plugins, private state, and conflicting commands;
+- installed development toolchains and version managers, their providers, and
+  versions when relevant to the requested modules or workflows;
 - selected workstation, server, or WSL profile and packages explicitly excluded;
 - platform-specific security and manual gates from the selected reference.
 
@@ -65,8 +67,10 @@ Present two flat lists headed `Will do` and `Will not do`. Include, as applicabl
 - exact target and all repository modules already deployed on it, plus
   requested additions. Apply explicit exclusions. Name each Stow package and
   each Raycast extension.
-- system-wide and user-local dependencies, their provider, version policy, and
-  trust boundary;
+- dependencies required by included modules, plus optional development
+  toolchains selected for this device. List compatible existing installations
+  to reuse and new dependencies with their provider, version policy, and trust
+  boundary;
 - files or links to create or replace, conflicts, backups, and rollback;
 - accounts, authentication, sudo, permissions, services, and restarts;
 - private or manual state the user must supply;
@@ -83,7 +87,9 @@ shown exactly, stop and obtain focused approval.
 After approval:
 
 1. Establish prerequisites and access without weakening existing security.
-2. Install only approved dependencies from the agreed providers.
+2. Reuse compatible installations and version managers. Install only approved
+   dependencies from the agreed providers. Preserve the existing setup for
+   unselected toolchains.
 3. Complete or pause at platform manual gates before dependent modules.
 4. Back up approved conflicts and record exact restoration commands.
 5. Run GNU Stow from the repository root for explicit packages only. Preserve
@@ -107,7 +113,8 @@ or dependencies.
 For each module on that list, run the narrowest applicable selector from
 `./check --help` on the target. Verify the installation separately through its
 live links and behavior in the user's actual shell or application. For modules
-without a selector, use the README's runtime checks. For an instruction-only
+without a selector, use the README's runtime checks. Verify optional
+toolchains only when the contract includes them. For an instruction-only
 `agent-config` install, verify its four Stow links. Use
 `./check agent-config live` when the device also uses the documented CC Switch
 prompt policy. Record checks blocked by missing prerequisites and the evidence

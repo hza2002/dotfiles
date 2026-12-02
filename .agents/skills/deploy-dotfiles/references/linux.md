@@ -62,8 +62,9 @@ Apply the following package instructions only to modules in the agreed contract.
   before any other Neovim launch, then let the plugin builds, Mason packages, and
   tree-sitter parsers it triggers finish. A launch that installs the newest
   revisions instead rewrites `lazy-lock.json` through its Stow link.
-- Install SDKs, runtimes, databases, containers, agents, and GPU tooling only
-  when explicitly included.
+- Include SDKs and runtimes when a selected module requires them or when the
+  device's contract selects them as optional toolchains. Include databases,
+  containers, agents, and GPU tooling only when explicitly selected.
 
 Run `apt update` only when needed for an approved transaction. Show the exact
 system package transaction before installing it. Do not incidentally run

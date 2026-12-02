@@ -159,7 +159,7 @@ check_zsh_startup() {
   )
   local mode arch output
 
-  mkdir -p "$test_home/.local/bin" "$test_home/.oh-my-zsh" "$test_home/.jenv/shims"
+  mkdir -p "$test_home/.local/bin" "$test_home/.oh-my-zsh"
   cat >"$test_home/.local/bin/fnm" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = env ]; then
@@ -174,7 +174,14 @@ EOF
   cat >"$test_home/.oh-my-zsh/oh-my-zsh.sh" <<'EOF'
 function abbr() { :; }
 function bindkey() { :; }
-function lazyload() { :; }
+typeset -ga lazyloaded_commands
+function lazyload() {
+  local name
+  for name in "$@"; do
+    [[ "$name" == -- ]] && break
+    lazyloaded_commands+=("$name")
+  done
+}
 EOF
 
   for mode in -lc -ic; do
@@ -199,13 +206,85 @@ EOF
             (( ! ${+functions[cx]} && ! ${+functions[cxs]} ))
           else
             (( ! ${+aliases[rm]} && ! ${+functions[y]} ))
-            (( ${path[(Ie)$HOME/.jenv/shims]} > 0 ))
           fi
           print -r -- ok
         ' </dev/null)
       [[ "$output" == ok ]] || return 1
     done
   done
+
+  # Source the startup files with a fixture platform to keep Homebrew and
+  # other host package directories out of the toolchain checks.
+  local profile tool
+  local fixture_home="$CHECK_ROOT/zsh-toolchains"
+  mkdir -p "$fixture_home/.local/bin" "$fixture_home/.oh-my-zsh" \
+    "$fixture_home/.jenv/shims" "$fixture_home/miniconda3/bin"
+  cp "$test_home/.oh-my-zsh/oh-my-zsh.sh" "$fixture_home/.oh-my-zsh/oh-my-zsh.sh"
+  ln -s /usr/bin/tty "$fixture_home/.local/bin/tty"
+  for tool in java gradle conda; do
+    printf '#!/bin/sh\nprintf "%%s\\n" %s\n' "system-$tool" >"$fixture_home/.local/bin/$tool"
+    chmod +x "$fixture_home/.local/bin/$tool"
+  done
+  cp "$fixture_home/.local/bin/java" "$fixture_home/.jenv/shims/java"
+  printf '#!/bin/sh\nexit 0\n' >"$fixture_home/.local/bin/jenv"
+  printf '#!/bin/sh\nexit 0\n' >"$fixture_home/miniconda3/bin/conda"
+
+  for profile in base java conda other-conda; do
+    chmod -x "$fixture_home/.local/bin/jenv" "$fixture_home/miniconda3/bin/conda"
+    chmod +x "$fixture_home/.local/bin/conda"
+    case "$profile" in
+      java) chmod +x "$fixture_home/.local/bin/jenv" ;;
+      conda|other-conda)
+        chmod +x "$fixture_home/miniconda3/bin/conda"
+        if [[ "$profile" == conda ]]; then
+          chmod -x "$fixture_home/.local/bin/conda"
+        fi
+        ;;
+    esac
+    if ! "${shell_env[@]}" HOME="$fixture_home" ZSH_OS=fixture PATH="$fixture_home/.local/bin" \
+      /bin/zsh -fic '
+        source "$ZDOTDIR/.zprofile"
+        if [[ "$1" == java ]]; then
+          [[ "${commands[java]}" == "$HOME/.jenv/shims/java" ]] || exit 1
+        else
+          (( ! ${path[(Ie)$HOME/.jenv/shims]} )) || exit 1
+          [[ "$(java)" == system-java ]] || exit 1
+        fi
+        source "$ZDOTDIR/.zshrc"
+        if [[ "$1" == java ]]; then
+          (( ${lazyloaded_commands[(Ie)jenv]} && ${lazyloaded_commands[(Ie)java]}
+            && ${lazyloaded_commands[(Ie)gradle]} && ! ${lazyloaded_commands[(Ie)ant]} )) || exit 1
+        else
+          (( ! ${lazyloaded_commands[(Ie)jenv]} && ! ${lazyloaded_commands[(Ie)java]}
+            && ! ${lazyloaded_commands[(Ie)gradle]} )) || exit 1
+          [[ "$(java)" == system-java ]] || exit 1
+        fi
+        if [[ "$1" == conda ]]; then
+          (( ${lazyloaded_commands[(Ie)conda]} )) || exit 1
+        else
+          (( ! ${lazyloaded_commands[(Ie)conda]} )) || exit 1
+          [[ "$(conda)" == system-conda ]] || exit 1
+        fi
+      ' zsh "$profile" </dev/null; then
+      printf 'Zsh toolchain startup contract failed (%s)\n' "$profile" >&2
+      return 1
+    fi
+  done
+
+  mkdir -p "$fixture_home/.fnm"
+  cp "$test_home/.local/bin/fnm" "$fixture_home/.fnm/fnm"
+  if ! "${shell_env[@]}" HOME="$fixture_home" XDG_STATE_HOME="$fixture_home/.local/state" \
+    ZSH_OS=Linux PATH="$fixture_home/.local/bin" \
+    /bin/zsh -f -c '
+      # Always use the fixture for hook generation, even on hosts that supply
+      # an earlier system fnm. The config still has to find an executable.
+      fnm() { "$HOME/.fnm/fnm" "$@"; }
+      source "$ZDOTDIR/.zprofile"
+      (( ${path[(Ie)$HOME/.fnm]} )) && [[ "$FNM_HOOK_RAN" == 1 ]]
+    ' </dev/null; then
+    printf 'Zsh did not initialize fnm from its Linux user directory\n' >&2
+    return 1
+  fi
 }
 
 check_python_syntax() {

@@ -107,22 +107,14 @@ function _ignore_unknown_command_history() {
 autoload -Uz add-zsh-hook # Load zsh hook registration helper.
 add-zsh-hook zshaddhistory _ignore_unknown_command_history # Filter history before saving.
 (( $+commands[starship] )) && eval "$(starship init zsh)" # Customizable prompt for any shell
-function _init_jenv() {
-  eval "$(command jenv init -)"
-  functions[_jenv_original]=$functions[jenv]
-  function jenv() {
-    _jenv_original "$@"
-    local exit_code=$?
-    [[ "$1" == shell && $exit_code -eq 0 ]] && _jenv_export_hook
-    return $exit_code
-  }
-}
 # Direct non-login shells do not read .zprofile, so restore the uv default Python path.
-export UV_PYTHON_BIN_DIR="${UV_PYTHON_BIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin}"
-[[ -d "$UV_PYTHON_BIN_DIR" ]] && path=("$UV_PYTHON_BIN_DIR" $path)
+if whence -p uv >/dev/null; then
+  export UV_PYTHON_BIN_DIR="${UV_PYTHON_BIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin}"
+  [[ -d "$UV_PYTHON_BIN_DIR" ]] && path=("$UV_PYTHON_BIN_DIR" $path)
+fi
 typeset -U path
 # .zprofile initializes fnm for login shells; nested interactive shells need their own chpwd hook.
-if (( $+commands[fnm] && ! $+functions[_fnm_autoload_hook] )); then
+if (( ! $+functions[_fnm_autoload_hook] )) && whence -p fnm >/dev/null; then
   if fnm_env="$(fnm env --use-on-cd --shell zsh)"; then
     eval "$fnm_env"
     path=("$FNM_MULTISHELL_PATH/bin" "${(@)path:#${XDG_STATE_HOME:-$HOME/.local/state}/fnm_multishells/*/bin}")
@@ -130,8 +122,46 @@ if (( $+commands[fnm] && ! $+functions[_fnm_autoload_hook] )); then
   fi
   unset fnm_env
 fi
-lazyload jenv java javac jar javadoc jshell gradle mvn ant -- '_init_jenv' # jenv: Manage the Java toolchain on demand.
-lazyload conda -- 'eval "$("$HOME/miniconda3/bin/conda" 'shell.zsh' 'hook' 2> /dev/null)"'
+if (( ! $+functions[jenv] && ! $+aliases[jenv] )) && whence -p jenv >/dev/null; then
+  function _init_jenv() {
+    local init_code
+    init_code=$(command jenv init - zsh) || return
+    eval "$init_code" || return
+    functions[_jenv_original]=$functions[jenv]
+    function jenv() {
+      _jenv_original "$@"
+      local exit_code=$?
+      if [[ "${1:-}" == shell ]] && (( exit_code == 0 && $+functions[_jenv_export_hook] )); then
+        _jenv_export_hook
+      fi
+      return $exit_code
+    }
+  }
+  () {
+    local tool
+    local -a triggers=(jenv)
+    for tool in java javac jar javadoc jshell gradle mvn ant; do
+      if (( ! $+functions[$tool] && ! $+aliases[$tool] )) && whence -p "$tool" >/dev/null; then
+        triggers+=("$tool")
+      fi
+    done
+    lazyload "${triggers[@]}" -- _init_jenv
+  }
+fi
+
+if [[ -f "$HOME/miniconda3/bin/conda" && -x "$HOME/miniconda3/bin/conda" ]] &&
+   (( ! $+functions[conda] && ! $+aliases[conda] )); then
+  # Respect a different Conda installation earlier in PATH.
+  if ! _conda_on_path=$(whence -p conda) ||
+     [[ $_conda_on_path -ef "$HOME/miniconda3/bin/conda" || $_conda_on_path -ef "$HOME/miniconda3/condabin/conda" ]]; then
+    function _init_miniconda() {
+      local hook
+      hook=$("$HOME/miniconda3/bin/conda" shell.zsh hook) && eval "$hook"
+    }
+    lazyload conda -- _init_miniconda
+  fi
+  unset _conda_on_path
+fi
 ########################## 🔼 LOAD OTHER CONFIGS 🔼 #############
 
 ########################## 🔽 ABBREVIATION 🔽 ###################
