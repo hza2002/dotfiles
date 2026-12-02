@@ -363,6 +363,41 @@ third-party skill updates stay with cc-switch; its maintenance entry is
 `~/.cc-switch/MAINTENANCE.md`, and the tracked `agent-config` skill maintains
 this layer.
 
+### Routine maintenance
+
+| Task | Where to do it |
+| --- | --- |
+| Change shared agent instructions or Waza rules | Edit `agent-config/.agents/AGENTS.md` here. For rules specific to a project, edit that project's `AGENTS.md`. |
+| Maintain repository skills | Edit `.agents/skills/<name>/` and run `./check repo`. |
+| Manage a provider or third-party skill | Use CC Switch when needed. Use one writer at a time and quit the GUI before CLI account or configuration operations. Use `cx use <account>` for configured Codex accounts. |
+| Verify the installed instruction links and prompt policy | Run `./check agent-config live` from the installed checkout after linking, upgrading CC Switch, or making changes that affect instructions. |
+
+Normal agent use requires no GUI session. Leave **Prompts** alone for Claude,
+Codex, Kimi, and Pi. Keep only the inactive Codex preset. Desktop 4.0.33
+attempts to import existing instruction files at startup when the entire
+prompt table is empty. That one row prevents the import. Enabling a preset
+can write through a Stow link to the tracked file. Disabling the last active
+preset can clear the file or remove the link.
+[Startup import](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/lib.rs#L1183-L1210) ·
+[Prompt handling](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/prompt.rs#L87-L120) ·
+[Pi writes and deletes](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/pi_prompt_files.rs#L34-L75) ·
+[Symlink handling](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/config.rs#L495-L502)
+
+Choose a Profile only if its prompt settings preserve this policy. A Profile
+can change providers, prompts, MCP servers, and skills together. A cloud
+download or snapshot restore can reapply providers and enabled prompts.
+Run the live check afterward. Use the paired updater below for desktop
+upgrades, including when the GUI offers a new release.
+[Profile application](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/profile.rs#L375-L467) ·
+[Post-import sync](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/commands/sync_support.rs#L200-L214)
+
+The live check verifies each link's first hop and final destination, compares the
+tracked instructions and staged changes with `HEAD`, and reads only prompt
+counts and enabled state from SQLite. Intentional edits also produce a finding
+until reviewed and committed. All repairs are manual.
+
+### Paired upgrades
+
 On macOS the CC Switch CLI and desktop app share a SQLite database. Each can
 migrate it on open. Keep both Homebrew packages pinned and leave automatic
 downloads disabled in the desktop app. Use these commands for updates:
@@ -398,6 +433,7 @@ when repository-wide validation is explicitly requested.
 | --- | --- |
 | `./check` | All repository and component checks |
 | `./check repo` | Cross-package Stow, repository syntax, agent layout |
+| `./check agent-config live` | Explicit read-only check of this machine's installed instruction links and CC Switch prompt policy |
 | `./check sketchybar` | All SketchyBar tests |
 | `./check sketchybar volume` | Volume classification and plugin boundary tests |
 | `./check sketchybar front_app` | Only `front_app_test.sh` |

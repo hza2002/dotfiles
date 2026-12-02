@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ccswitch_brew as brew
 from ccswitch_pair import discover
+from ccswitch_paths import shared_database
 
 ROLES = ("cli", "gui")
 
@@ -111,6 +112,8 @@ def version(record):
 def validate_pair(target, db_path):
     if not target:
         raise RuntimeError("没有符合本机数据库及版本约束的稳定配对。")
+    if shared_database() != db_path:
+        raise RuntimeError("共享数据库路径已改变，请重新检查配对。")
     schema = target["schema"]
     if (not isinstance(schema, int) or any(target[r]["schema"] != schema for r in ROLES)
             or database_schema(db_path) > schema):
@@ -234,12 +237,7 @@ def main():
     modes.add_argument("--check", action="store_true", help="仅检查，不询问升级")
     modes.add_argument("--upgrade", action="store_true", help="和无参数运行相同（兼容旧用法）")
     args = parser.parse_args()
-    db_path = Path(os.environ.get("CC_SWITCH_CONFIG_DIR") or Path.home() / ".cc-switch") / "cc-switch.db"
-    gui_paths = Path.home() / "Library/Application Support/com.ccswitch.desktop/app_paths.json"
-    override = json.loads(gui_paths.read_text()).get("app_config_dir_override") if gui_paths.exists() else None
-    gui_directory = Path(override).expanduser() if override else Path.home() / ".cc-switch"
-    if db_path.parent.resolve() != gui_directory.resolve():
-        raise RuntimeError("CLI 和桌面端的数据目录不同，无法验证共享数据库。")
+    db_path = shared_database()
     current = brew.installed()
     schema = database_schema(db_path)
     for role, record in current.items():

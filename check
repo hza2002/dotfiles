@@ -10,6 +10,7 @@ usage() {
     '' \
     'No arguments: run all checks.' \
     '  repo                     Cross-package Stow, syntax, and agent layout' \
+    '  agent-config live        Inspect installed instruction links and CC Switch prompt state' \
     '  sketchybar [test]        All SketchyBar tests, or one test file stem' \
     '                           volume runs volume_device + plugin_boundaries' \
     '  tmux [startup|copy-mode] All tmux checks, or one runtime check' \
@@ -36,6 +37,9 @@ SELECTOR=${2:-}
 SCOPE=.
 
 case "$COMPONENT:$SELECTOR" in
+  agent-config:live)
+    exec python3 "$REPO_ROOT/.agents/skills/agent-config/scripts/check-instructions.py"
+    ;;
   all:|repo:) ;;
   sketchybar:*)
     SCOPE=sketchybar
@@ -350,6 +354,7 @@ check_repository() {
   run "Linux Stow profile" check_stow_profile "$LINUX_HOME" "${COMMON_PACKAGES[@]}"
   check_syntax .
   run "agent skill layout" check_agent_skills
+  run "agent instruction drift detection (temporary home)" python3 .agents/skills/agent-config/tests/instructions_test.py
 }
 
 check_sketchybar() {

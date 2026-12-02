@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import sqlite3
 import sys
@@ -20,6 +21,49 @@ checker = importlib.util.module_from_spec(spec)
 sys.modules[loader.name] = checker
 loader.exec_module(checker)
 import ccswitch_pair as releases
+from ccswitch_paths import shared_database
+
+
+class SharedDatabase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.default = self.home / ".cc-switch/cc-switch.db"
+        env = patch.dict(os.environ, {"HOME": str(self.home)}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def set_gui_path(self, base, override):
+        store = base / "com.ccswitch.desktop/app_paths.json"
+        store.parent.mkdir(parents=True, exist_ok=True)
+        store.write_text(json.dumps({"app_config_dir_override": override}))
+
+    def test_uses_existing_gui_override_with_absolute_cli_override(self):
+        custom = self.home / "custom"
+        custom.mkdir()
+        os.environ["CC_SWITCH_CONFIG_DIR"] = str(custom)
+        os.environ["XDG_DATA_HOME"] = str(self.home / "xdg")
+        for system, base in (("darwin", self.home / "Library/Application Support"),
+                             ("linux", self.home / "xdg")):
+            with self.subTest(system=system), patch.object(sys, "platform", system):
+                self.set_gui_path(base, "  ~/custom  ")
+                self.assertEqual(shared_database(), custom / "cc-switch.db")
+                os.environ["CC_SWITCH_CONFIG_DIR"] = "~/custom"
+                with self.assertRaises(RuntimeError):
+                    shared_database()
+                os.environ["CC_SWITCH_CONFIG_DIR"] = str(custom)
+
+    def test_missing_gui_override_and_blank_cli_setting_use_default(self):
+        with patch.object(sys, "platform", "darwin"):
+            self.set_gui_path(self.home / "Library/Application Support", "~/missing")
+            os.environ["CC_SWITCH_CONFIG_DIR"] = "  "
+            self.assertEqual(shared_database(), self.default)
+
+    def test_cannot_check_the_installed_pair_with_a_test_home(self):
+        os.environ["CC_SWITCH_TEST_HOME"] = str(self.home / "other")
+        with self.assertRaises(RuntimeError):
+            shared_database()
 
 
 def pair(version, schema):
@@ -95,12 +139,13 @@ class PairUpgrade(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        home = Path(tmp.name)
+        home = Path(tmp.name).resolve()
         config = home / ".cc-switch"
         config.mkdir(mode=0o700)
         env = patch.dict(os.environ, {
             "HOME": str(home),
             "CC_SWITCH_CONFIG_DIR": str(config),
+            "CC_SWITCH_TEST_HOME": "",
             "XDG_CACHE_HOME": str(home / ".cache"),
         })
         env.start()
@@ -191,6 +236,15 @@ class PairUpgrade(unittest.TestCase):
     def test_detects_brew_state_change_during_confirmation(self):
         def confirm():
             self.brew.packages["cli"]["version"] = "1.0.1"
+            return True
+
+        with self.assertRaises(RuntimeError):
+            self.upgrade(confirm)
+        self.assertEqual(self.brew.changes, [])
+
+    def test_changed_database_directory_during_confirmation_leaves_packages_untouched(self):
+        def confirm():
+            os.environ["CC_SWITCH_CONFIG_DIR"] = str(self.db.parent / "other")
             return True
 
         with self.assertRaises(RuntimeError):

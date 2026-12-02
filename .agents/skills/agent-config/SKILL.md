@@ -26,7 +26,7 @@ a unified-prompt pointer.
 | Third-party agent tools (MCP servers, plugins, hooks; e.g. LCU) | the tool's own installer and upstream docs; machine state | `~/.claude.json`, `~/.claude/plugins/`, `~/.claude/skills/<tool>`, the tool's own prefix; durable notes in `~/.cc-switch/MAINTENANCE.md` |
 | Self-authored skills | this repository | `~/dotfiles/.agents/skills/`, mirrored in `~/dotfiles/.claude/skills/` |
 | Launch commands | this repository | `zsh/.zshrc` abbrs; launch abbreviations in `zsh/.config/zsh/cc-switch.zsh` |
-| Pi `APPEND_SYSTEM.md` | cc-switch (a different file from the shared prompt; only when configured) | `~/.pi/agent/` |
+| Pi `SYSTEM.md` and `APPEND_SYSTEM.md` | Pi-specific system instructions, configurable through CC Switch | `~/.pi/agent/` |
 
 Split principle: whoever authors the content maintains it; third-party content
 flows through its upstream; cc-switch owns machine and account state.
@@ -57,15 +57,13 @@ never track it in this repository.
   or lower SQLite's `user_version`.
 - cc-switch: `cc-switch --version`; `cc-switch provider list -a claude` and
   `-a codex` (the default app is claude; never run `provider current` — it
-  prints the API key); `cc-switch prompts current -a codex` (expected: no
-  active preset); `cc-switch prompts list -a codex` (expected: the single
-  inactive safeguard). Report a missing safeguard during discovery. To repair
-  it, follow the write protocol below. Claude's prompts table is intentionally empty.
+  prints the API key).
 - Versions: `claude --version`, `codex --version`, `pi --version`, and the
   tool's own version command (e.g. `~/.local/share/lcu/current/bin/lcu --version`).
-- Instructions: for each of `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`,
-  `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`, run `test -e` and
-  `readlink -f`; all four must resolve to the repository source.
+- Instructions and Prompts: run `./check agent-config live` from the repository
+  root. It checks the four live Stow links, the instruction source against Git
+  HEAD, and the four agents' preset policy via read-only SQLite. Report the
+  affected path or preset count before taking action.
 - Skills and plugins: `cc-switch skills list` (third-party matrix),
   `cc-switch skills scan-unmanaged` (expected: none), `claude plugin list`,
   `claude mcp list`, `codex mcp list`, `~/.codex/hooks.json` when present,
@@ -90,11 +88,12 @@ never track it in this repository.
 - **Provider, auth, model config** → cc-switch. Change through the GUI while it
   runs, or through the CLI while it is closed; back up first (recipe in
   MAINTENANCE.md). Live `config.toml` and `settings.json` are generated — never
-  hand-edit them. A common-config refresh (`cc-switch config common set` or GUI)
-  also rewrites `~/.claude/settings.json`; afterwards rerun the setup of any
-  tool that owns keys there (LCU:
-  `~/.local/share/lcu/current/bin/lcu setup --agent claude-code --yes`;
-  MAINTENANCE.md §10).
+  hand-edit them. Shared provider settings can take effect immediately,
+  including through `cc-switch config common set`. After a live refresh, verify
+  the affected tool-owned settings. If LCU hooks have drifted, use LCU's setup
+  procedure in MAINTENANCE.md §10. Applying a Profile or restoring a cloud
+  snapshot can also change other settings. Check the Profile's prompt selection
+  before applying it and run `./check agent-config live` after either operation.
 - **System prompt, Waza rules** → edit `agent-config/.agents/AGENTS.md` in this
   repository only. The links deliver it to every agent, so content edits need
   no re-stow and no commands. Waza is both a cc-switch skills repository and the
@@ -157,7 +156,7 @@ never track it in this repository.
 | --- | --- |
 | Providers | `cc-switch provider list -a claude` / `-a codex` (never `provider current` — it prints the key) |
 | Credentials | `stat -f '%Sp %N' ~/.claude/settings.json ~/.claude.json ~/.cc-switch/cc-switch.db` — expect 600/700; recheck after writes |
-| Instructions | `test -e` + `readlink -f` the four linked paths (Step 0); `./check repo` |
+| Instructions and Prompts | `./check agent-config live`, including after CC Switch upgrades |
 | Third-party skills | `cc-switch skills list`; `cc-switch skills scan-unmanaged` (expect none) |
 | Self-authored skills | `./check repo` |
 | Claude plugins/MCP | `claude plugin list`; `claude mcp list` |
@@ -165,16 +164,18 @@ never track it in this repository.
 | Agent tools | the tool's version and status (e.g. `~/.local/share/lcu/current/bin/lcu --version`; `~/.local/share/lcu/current/bin/lcu doctor`) |
 | Launch commands | `./check zsh` |
 
-Keep live machine checks in this protocol; do not add them to `./check`, which
-validates the repository only.
+Use the explicit `live` selector for this machine. `./check repo` validates
+tracked layout and package links.
 
 ## Red lines
 
-- Keep the single inactive Codex prompt safeguard and never activate a preset.
-  An empty Codex table revives the GUI auto-import; an activation makes
-  cc-switch projections overwrite the instruction links. Claude's prompts table
-  is intentionally empty; do not import or create Claude presets. Rationale:
-  MAINTENANCE.md §9.
+- Leave Prompts alone for Claude, Codex, Kimi, and Pi. Keep one inactive Codex
+  preset and zero presets for the other three. Desktop v4.0.33 attempts
+  startup import when the entire shared `prompts` table is empty. The inactive
+  row prevents that import. Enabling a preset can write through a Stow link
+  into the repository. Pi's active state is inferred from its native
+  `AGENTS.md`. Disabling an active Pi preset can remove its link.
+  See README → Agent Config and MAINTENANCE.md §9.
 - Never hand-edit a linked path (`~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`,
   `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`); edit the repository source.
 - No provider switching, history migration, backup restores, or paid-API probes
@@ -190,20 +191,22 @@ validates the repository only.
 
 ## Known failure modes (verify before relying on them)
 
-- The user deleted cc-switch's old Codex prompt row in the GUI and does not use
-  the prompts feature. Keep the single inactive Codex safeguard row exactly as
-  it is. Never activate a preset and never add presets, with one exception: when
-  `prompts list -a codex` shows none, obtain approval under the change protocol, then restore it with
-  `cc-switch prompts import -a codex` and report the event. Claude's prompts
-  table is intentionally empty; do not import there.
+- If the safeguard is missing, a preset is active, or extra rows appear, report
+  the counts and link status. Leave Prompts untouched. Any repair requires a
+  separate approved change with the current CLI and desktop behavior verified
+  first. Use one writer and back up the database before the approved repair.
+- If the links are intact and the source differs from HEAD, inspect the working
+  tree and staged diffs. A deliberate edit also triggers this finding. Confirm
+  ownership of the changes before committing or restoring the source.
 - cc-switch-cli archive downloads can fail with a decode or timeout error for
   large skill repositories. Confirm against the installed version, fall back to
   the GUI, and record the outcome in MAINTENANCE.md.
-- If an instruction path appears as a regular file: diff it against the
-  repository source first (a difference is drift evidence for MAINTENANCE.md),
-  move it aside, then restore with `ln -sfn <repo source> <home path>`. Stow
-  refuses plain files, and `--adopt` would overwrite the single source with the
-  stray copy — never use it.
+- If a live instruction link has drifted, compare its content to the repository
+  source. After approval, move the conflicting entry aside as a backup. Preview
+  with `stow -nRv -t "$HOME" agent-config` from the repository root, then apply
+  `stow -Rv -t "$HOME" agent-config` and verify with `./check agent-config live`.
+  Hand-made direct links conflict with later Stow runs. `--adopt` can overwrite
+  the tracked source with a stray copy.
 
 ## Sources of truth — check current, never hardcode
 
