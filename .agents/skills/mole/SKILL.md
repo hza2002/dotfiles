@@ -109,10 +109,9 @@ available update; for a destructive task, settle the update decision first.
    not include `~/repo`, the largest project directory here; run `mo purge
    --help` for the current roots and tell the user to add roots with `mo purge
    --paths`.
-6. `mo installer`: in 1.63.0, both the real command and `--dry-run` enter a TUI
-   selector in a non-TTY and can exit 0 without a preview. Do not parse the
-   frame or treat exit 0 as a preview; hand it to the user. Report this as
-   `上游问题`.
+6. On Mole 1.75.0, `mo installer` and its dry run can enter a terminal
+   selector. If there is no complete list of candidates, have the user
+   preview in a terminal. Exit status alone does not establish a preview.
 7. Uninstall requests: run `mo uninstall --list` first. If it succeeds and no
    entry matches, report that Mole has no uninstall entry (the app may still
    exist as a CLI tool or system app); do not run the real command or a dry-run.
@@ -120,6 +119,8 @@ available update; for a destructive task, settle the update decision first.
    `mo uninstall --dry-run <absent>` exits 1 with "No matching applications
    found"; that is not the old-version terminal error. Check leftovers with
    `mo analyze`/`mo clean`; `mo clean` removes leftovers of already-gone apps.
+   Use the preview's “Personal data to remove” and “Personal data kept” lists
+   to report the selection, including exceptions to `--with-data`.
    For a Homebrew-source app, say the bundle is permanent. Hand the real
    uninstall to the user.
 8. Emptying the Trash is a user action. First show the total size, top-level
@@ -132,9 +133,9 @@ available update; for a destructive task, settle the update decision first.
 9. For a vague "disk full" request, run `mo status --json` and `df -h` first.
    If free space is ample or the Trash dominates, report that and ask before
    starting the multi-minute clean preview.
-10. macOS only, and the upstream reference was written against Mole 1.62.0. If
-    the installed `mo` is newer, trust `mo <command> --help` and the installed
-    source over both this file and the snapshot.
+10. Compare `mo --version` with the version notes in the upstream macOS
+    reference. Use the installed command's help and source to resolve
+    differences in supported flags and behavior.
 
 ## Task end: local-layer friction report
 
