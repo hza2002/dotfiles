@@ -1334,9 +1334,10 @@ case "${1:-render}" in
     log_count="${2:-1}"
     case "$log_count" in ''|*[!0-9]*) exit 64 ;; esac
     [ "$log_count" -le 100 ] 2>/dev/null || exit 64
-    while [ "$log_count" -gt 0 ]; do
-      log_event fixture 'key=value'
-      log_count=$((log_count - 1))
+    log_sequence=1
+    while [ "$log_sequence" -le "$log_count" ]; do
+      log_event fixture "key=value sequence=$log_sequence"
+      log_sequence=$((log_sequence + 1))
     done
     ;;
   __log_delayed__)

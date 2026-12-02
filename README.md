@@ -457,6 +457,13 @@ the shared plugin boundary tests. Use those shared tests when changing input
 handling in Wi-Fi, Yabai, or volume plugins. Test scripts remain directly
 runnable with `/bin/bash path/to/test.sh` for the smallest iteration loop.
 
+On macOS, `./check sketchybar caffeinate` verifies that all 20 events in a
+diagnostic log burst are written in order. To measure latency, run
+`python3 sketchybar/tests/caffeinate_log.py --benchmark` on an idle Mac.
+After one warm-up, it times nine plugin invocations, checks the records from
+each, and reports the median and maximum. The median budget is 250 ms for
+plugin startup and all 20 writes together.
+
 Only selected checks require their tools. Platform-specific runtime checks run
 only on supported systems; skipped checks are reported. A failing check does not
 stop the run: failures are listed together at its end and it exits non-zero.
