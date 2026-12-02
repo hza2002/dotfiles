@@ -267,17 +267,20 @@ are available. If either command is missing, `nvim <directory>`,
 `<leader>e`, and `<leader>E` open Neo-tree. From a file buffer,
 `:edit <directory>` can use Neovim's built-in netrw browser.
 
-The deployment contract is to install the base command-line dependencies, link
-the package, and synchronize the revisions pinned in
-[`lazy-lock.json`](nvim/.config/nvim/lazy-lock.json) with
-`nvim --headless "+Lazy! restore" +qa` before any other Neovim launch: a first
-launch that installs the newest revisions instead rewrites the lockfile through
-its Stow link. Then let the deferred plugin builds, Mason packages, and
-tree-sitter parsers finish. Plugin and tool installation must complete before the
-module is reported as installed rather than being deferred to first launch, and
-deployment verifies the pins by requiring a clean
-`git status --porcelain -- nvim/.config/nvim/lazy-lock.json` plus a locked commit
-in every installed plugin directory.
+On a device that uses this module, install the base command-line dependencies
+and link the package. From the repository root, run this command before the
+first interactive launch and when deploying changes to the module:
+
+```sh
+python3 .agents/skills/deploy-dotfiles/scripts/verify-neovim.py
+```
+
+The command uses temporary copies of `lazy-lock.json` and `lazyvim.json`.
+It restores active plugins to their pinned revisions, runs their builds, installs the Mason
+tools and language servers selected by the effective configuration, and loads
+each required Tree-sitter parser. It checks Mason's installation receipts and
+executable links. A failed check or a 15-minute deployment timeout returns a
+nonzero exit code. Resolve the reported failure and rerun the same command.
 
 ## macOS Personal Utilities
 

@@ -50,10 +50,8 @@ default.
 For selected modules, preserve this order:
 
 1. Link shared CLI configuration and install its declared plugins/runtime state.
-   Restore Neovim's pinned revisions with `nvim --headless "+Lazy! restore" +qa`
-   before any other Neovim launch, then let the plugin builds, Mason packages, and
-   tree-sitter parsers it triggers finish; a launch that installs the newest
-   revisions instead rewrites `lazy-lock.json` through its Stow link.
+   For Neovim, run the [Neovim deployment command](../../../../README.md#neovim)
+   after linking and before the first interactive launch.
 2. Run `stow tools` for the personal commands. To use `tmux-send-at`, install
    and start Pueue as described in the README. For Chrome Icon, run
    `stow chrome-icon`, then `~/.local/libexec/install-chrome-icon-agent`;
@@ -82,8 +80,7 @@ shell behavior in a fresh terminal and desktop behavior in the logged-in GUI.
 - Homebrew PATH ordering, linked packages, Bat cache/theme, btop transparency,
   Starship, GnuPG pinentry, tmux, Neovim, Yazi, Ghostty, and selected personal
   utilities;
-- Neovim pins: `git status --porcelain -- nvim/.config/nvim/lazy-lock.json` is
-  clean and every installed plugin directory sits on its locked commit;
+- a successful deployment command and a working interactive launch for Neovim;
 - the generated Chrome-icon LaunchAgent contains the current home path and is
   registered in the current GUI domain;
 - Yabai, skhd, borders, scripting addition, permissions, rules, signals, and
