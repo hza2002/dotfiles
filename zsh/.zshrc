@@ -35,8 +35,12 @@ plugins=( # https://github.com/ohmyzsh/ohmyzsh/wiki/Plugins
   zsh-lazyload zsh-vi-mode zsh-abbr zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search
 )
 fpath+="${ZSH_CUSTOM:-"$ZSH/custom"}/plugins/zsh-completions/src" # https://github.com/zsh-users/zsh-completions/issues/603
+if whence -p fzf >/dev/null; then
+  zvm_after_init_commands+=('source "$HOME/.config/fzf/fzfrc.sh"')
+else
+  plugins=("${(@)plugins:#fzf-tab}")
+fi
 zvm_after_init_commands+=( # zvm resets plugin bindings during deferred initialization.
-  'source "$HOME/.config/fzf/fzfrc.sh"'
   'zvm_bindkey viins " " abbr-expand-and-insert'
   'zvm_bindkey viins "^ " magic-space'
 )

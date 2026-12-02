@@ -115,7 +115,7 @@ The deployment contract for this package is:
 | Plugin | Upstream repository |
 | --- | --- |
 | `autoupdate` | `https://github.com/TamCore/autoupdate-oh-my-zsh-plugins` |
-| `fzf-tab` | `https://github.com/Aloxaf/fzf-tab` |
+| `fzf-tab` (when fzf is installed or selected) | `https://github.com/Aloxaf/fzf-tab` |
 | `you-should-use` | `https://github.com/MichaelAquilina/zsh-you-should-use` |
 | `zsh-abbr` | `https://github.com/olets/zsh-abbr` |
 | `zsh-autosuggestions` | `https://github.com/zsh-users/zsh-autosuggestions` |
@@ -128,6 +128,10 @@ The deployment contract for this package is:
 These repositories currently follow their upstream default branches; the
 dotfiles do not pin their commits. [`.zshrc`](zsh/.zshrc) remains the source of
 truth for which plugins are enabled.
+
+Zsh uses native Tab completion on devices without fzf. When deploying the
+fzf integration, verify Tab selection and the key bindings from `fzf --zsh`
+in a fresh interactive shell.
 
 ### Optional development toolchains
 

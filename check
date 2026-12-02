@@ -219,13 +219,19 @@ EOF
 
   # Add optional CLI tools in stages. Each fresh shell sees only this bin directory.
   local cli_bin="$CHECK_ROOT/zsh-cli-bin"
-  mkdir -p "$cli_bin"
+  mkdir -p "$cli_bin" "$test_home/.config"
+  ln -s "$REPO_ROOT/zsh/.config/fzf" "$test_home/.config/fzf"
   ln -s /usr/bin/tty "$cli_bin/tty"
   local profile tool
   local -a expansions
-  for profile in bare packaged complete; do
+  for profile in no-fzf fzf-only packaged complete; do
     case "$profile" in
-      bare) expansions=('' '' '' '') ;;
+      no-fzf) expansions=('' '' '' '') ;;
+      fzf-only)
+        printf '%s\n' '#!/bin/sh' '[ "$1" = --zsh ] && echo fzf_bindings_loaded=1' >"$cli_bin/fzf"
+        chmod +x "$cli_bin/fzf"
+        expansions=('' '' '' '')
+        ;;
       packaged)
         for tool in batcat dust fdfind; do ln -s /bin/sh "$cli_bin/$tool"; done
         expansions=(batcat '' dust 'fdfind .')
@@ -245,16 +251,23 @@ EOF
         shift
       done
 
-      if [[ $1 == bare ]]; then
+      if [[ $1 == fzf-only ]]; then
         # Simulate a nested shell that inherited the previous fd configuration.
         export FZF_DEFAULT_COMMAND="fd --type f --hidden --follow"
         export FZF_CTRL_T_COMMAND="fd --type f --type l --hidden --follow"
         export FZF_ALT_C_COMMAND="fd --type d --hidden --follow"
       fi
-      fzf() { :; }  # Stand in for the upstream --zsh bindings.
-      source "$ZDOTDIR/.config/fzf/fzfrc.sh"
+      zvm_bindkey() { :; }
+      for hook in "${zvm_after_init_commands[@]}"; do eval "$hook" || exit 1; done
+      if [[ $1 == no-fzf ]]; then
+        (( ! ${plugins[(Ie)fzf-tab]} && ! ${+functions[fzf-history-widget]} )) ||
+          { print -u2 -- "Zsh enabled fzf completion without fzf"; exit 1; }
+        exit 0
+      fi
+      (( ${plugins[(Ie)fzf-tab]} && fzf_bindings_loaded )) ||
+        { print -u2 -- "Missing fzf completion or key bindings"; exit 1; }
       case "$1" in
-        bare)
+        fzf-only)
           [[ ! -v FZF_DEFAULT_COMMAND && ! -v FZF_CTRL_T_COMMAND && ! -v FZF_ALT_C_COMMAND ]]
           ;;
         packaged|complete)
