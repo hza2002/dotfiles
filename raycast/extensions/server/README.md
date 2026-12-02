@@ -7,8 +7,11 @@ followed in place. There is no inventory to maintain.
 
 Each alias is resolved with `ssh -G`, so the list shows the effective
 `user@hostname:port` without reimplementing SSH configuration semantics. Hosts
-whose effective user is `git` are hidden, and aliases that resolve to the same
-target collapse into a single entry.
+whose effective user is `git` are hidden unless included in the overlay.
+Aliases with the same target, SSH route, and tmux session share the first
+entry and its actions. That entry uses the latest connection time across the
+merged aliases. Different routes, such as a jump host, or different tmux
+sessions get their own entries.
 
 Write your own annotation for a host as a comment in `~/.ssh/config`: either the
 comment block directly above its `Host` line, or a trailing comment on the line
@@ -20,7 +23,8 @@ option`), so a dedicated `Note` field cannot exist — comments are the only
 channel.
 
 The list is ordered by most recent connection. Terminal connections are read
-from the timestamps in `~/.zsh_history`; connections opened by this extension
+from the timestamps in `~/.zsh_history`. An exact alias takes precedence, and a
+bare hostname counts when it identifies a single entry. Connections opened by this extension
 are recorded in Raycast LocalStorage, because a window the extension opens
 never reaches the shell history. Hosts that were never used keep their
 `~/.ssh/config` order. Opening a host attaches to its tmux session when the

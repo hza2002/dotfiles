@@ -102,7 +102,10 @@ test("hosts sharing a target collapse into the first alias", async () => {
   const hosts = buildHosts(
     entries("github.com", "github"),
     RESOLVED,
-    new Map(),
+    new Map([
+      ["github", 500],
+      ["github.com", 200],
+    ]),
     overlay({ include: ["github", "github.com"] }),
   );
 
@@ -110,6 +113,61 @@ test("hosts sharing a target collapse into the first alias", async () => {
     hosts.map((host) => host.alias),
     ["github.com"],
   );
+  assert.equal(hosts[0].lastConnectedAt, 500);
+});
+
+test("aliases keep distinct SSH routes and tmux sessions for a shared target", async () => {
+  const { buildHosts } = await import("../src/hosts.ts");
+  const { parseSshOutput } = await import("../src/probe.ts");
+  const aliases = {
+    direct: "",
+    duplicate: "proxyjump none\naddressfamily any",
+    jump: "proxyjump bastion",
+    "same-jump": "proxyjump bastion",
+    "other-jump": "proxyjump backup",
+    proxy: "proxycommand relay %h %p",
+    "alias-proxy": "proxycommand relay %n",
+    "another-alias-proxy": "proxycommand relay %n",
+    work: "",
+  };
+  const targets = new Map(
+    Object.entries(aliases).map(([alias, options]) => [
+      alias,
+      parseSshOutput(
+        `host ${alias}\nhostname shared.invalid\nuser ubuntu\nport 22\n${options}`,
+      ),
+    ]),
+  );
+  const hosts = buildHosts(
+    entries(...Object.keys(aliases)),
+    targets,
+    new Map([
+      ["jump", 100],
+      ["same-jump", 300],
+      ["work", 200],
+    ]),
+    overlay({
+      hosts: { work: { title: "Work", tmuxSession: "work" } },
+    }),
+  );
+
+  assert.deepEqual(
+    hosts.map(({ alias, tmuxSession, lastConnectedAt }) => [
+      alias,
+      tmuxSession,
+      lastConnectedAt,
+    ]),
+    [
+      ["jump", "main", 300],
+      ["work", "work", 200],
+      ["direct", "main", undefined],
+      ["other-jump", "main", undefined],
+      ["proxy", "main", undefined],
+      ["alias-proxy", "main", undefined],
+      ["another-alias-proxy", "main", undefined],
+    ],
+  );
+  assert.equal(hosts[1].title, "Work");
 });
 
 test("excluded aliases never appear and unresolved aliases are skipped", async () => {
@@ -125,6 +183,43 @@ test("excluded aliases never appear and unresolved aliases are skipped", async (
     hosts.map((host) => host.alias),
     ["oracle"],
   );
+});
+
+test("history credits explicit aliases and only unambiguous bare hostnames", async () => {
+  const { buildHosts } = await import("../src/hosts.ts");
+  const target = { user: "ubuntu", hostname: "shared.invalid", port: 22 };
+  const targets = new Map([
+    ["direct", resolved(target)],
+    ["duplicate", resolved(target)],
+    ["jump", resolved(target, new Map([["proxyjump", ["bastion"]]]))],
+    ["hidden", resolved({ ...target, hostname: "direct" })],
+  ]);
+  const history = [
+    { at: 100, command: "ssh direct" },
+    { at: 200, command: "ssh duplicate" },
+    { at: 300, command: "ssh jump" },
+    { at: 400, command: "ssh shared.invalid" },
+    { at: 50, command: "ssh hidden" },
+  ];
+  const result = (names, exclude = []) =>
+    buildHosts(
+      entries(...names),
+      targets,
+      new Map(),
+      overlay({ exclude }),
+      history,
+    ).map(({ alias, lastConnectedAt }) => [alias, lastConnectedAt]);
+  assert.deepEqual(
+    result(["direct", "duplicate", "jump", "hidden"], ["hidden"]),
+    [
+      ["jump", 300],
+      ["direct", 200],
+    ],
+  );
+  assert.deepEqual(result(["direct", "duplicate", "jump"], ["jump"]), [
+    ["direct", 400],
+  ]);
+  assert.deepEqual(result(["direct", "hidden"], ["direct"]), [["hidden", 50]]);
 });
 
 test("the overlay renames hosts and picks their tmux session", async () => {

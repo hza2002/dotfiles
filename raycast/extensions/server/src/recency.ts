@@ -71,14 +71,24 @@ export function sshTargetOf(command: string): string | undefined {
 export function lastConnectedFromHistory(
   entries: HistoryEntry[],
   hosts: KnownHost[],
+  displayedAliases?: ReadonlyMap<string, string>,
 ): Map<string, number> {
-  const aliasesByName = new Map<string, string>();
+  const aliasesByName = new Map<string, string | undefined>();
+  const aliasesByHostname = new Map<string, string | undefined>();
   for (const host of hosts) {
-    aliasesByName.set(host.hostname.toLowerCase(), host.alias);
-  }
-  // A typed alias identifies its own host even when another entry shares the name.
-  for (const host of hosts) {
-    aliasesByName.set(host.alias.toLowerCase(), host.alias);
+    const alias = displayedAliases
+      ? displayedAliases.get(host.alias)
+      : host.alias;
+    // Reserve exact aliases even for hosts hidden from the list.
+    aliasesByName.set(host.alias.toLowerCase(), alias);
+    if (alias === undefined) continue;
+
+    const hostname = host.hostname.toLowerCase();
+    if (!aliasesByHostname.has(hostname)) {
+      aliasesByHostname.set(hostname, alias);
+    } else if (aliasesByHostname.get(hostname) !== alias) {
+      aliasesByHostname.set(hostname, undefined);
+    }
   }
 
   const lastConnected = new Map<string, number>();
@@ -86,7 +96,10 @@ export function lastConnectedFromHistory(
     const target = sshTargetOf(entry.command);
     if (target === undefined) continue;
 
-    const alias = aliasesByName.get(target.toLowerCase());
+    const name = target.toLowerCase();
+    const alias = aliasesByName.has(name)
+      ? aliasesByName.get(name)
+      : aliasesByHostname.get(name);
     if (alias === undefined) continue;
     lastConnected.set(alias, Math.max(lastConnected.get(alias) ?? 0, entry.at));
   }
