@@ -208,27 +208,18 @@ fi
 abbr -S -f --quieter claude='claude --dangerously-skip-permissions'
 abbr -S -f --quieter codex='codex --dangerously-bypass-approvals-and-sandbox'
 source "${ZDOTDIR:-$HOME}/.config/zsh/cc-switch.zsh"
-# agent-bloom: Terminal themes for Claude Code / Codex. Bypass with `command claude`.
-# Glyph and light/dark detection are automatic (Ghostty is detected inside tmux).
-# Temporary observation: remove this export after the review.
-export AGENT_THEME_DEBUG=/tmp/agent-bloom.log
-_agent_bloom() {
-  local app=$1; shift
-  if (( $+commands[agent-bloom] )); then
-    # Pick one theme per launch; explicit options below can override it.
-    local -a themes
-    themes=("${(@f)$(command agent-bloom --list | command awk '/^[a-z][a-z0-9-]*  / {print $1}')}" )
-    local theme=huawei
-    if (( ${#themes} > 0 )) && [[ -n ${themes[1]} ]]; then
-      theme=${themes[RANDOM % ${#themes} + 1]}
-    fi
-    command agent-bloom --theme "$theme" --animation random "$app" "$@"
-    return
+# PaneSkin for interactive launches. Use `command claude` or `command codex` to bypass.
+_paneskin_launch() {
+  local app=$1
+  shift
+  if [[ -t 0 && -t 1 ]] && (( $+commands[paneskin] )); then
+    command paneskin "$app" --theme deepseek -- "$@"
+  else
+    command "$app" "$@"
   fi
-  command "$app" "$@"
 }
-claude() { _agent_bloom claude "$@"; }
-codex() { _agent_bloom codex "$@"; }
+claude() { _paneskin_launch claude "$@"; }
+codex() { _paneskin_launch codex "$@"; }
 ########################## 🔼 AI AGENT CLI 🔼 ###################
 
 ########################## 🔽 ALIAS 🔽 ##########################

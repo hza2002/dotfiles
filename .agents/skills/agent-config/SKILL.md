@@ -119,7 +119,11 @@ never track it in this repository.
   tracked upstream snapshot is refreshed by its own
   `.agents/skills/mole/scripts/upstream.sh`, not cc-switch.
 - **Launch commands** → `zsh/.zshrc` and `zsh/.config/zsh/cc-switch.zsh` in this
-  repository. Account operations live in the Python `cx-cli` Stow package. `cx` shows quotas and offers
+  repository. Interactive Claude and Codex launches use the DeepSeek theme
+  when PaneSkin is installed. Outside tmux, PaneSkin opens a Ghostty window.
+  Use `command claude` or `command codex` for direct CLI operations such as
+  version checks. Redirected input or output also uses the underlying CLI.
+  Account operations live in the Python `cx-cli` Stow package. `cx` shows quotas and offers
   re-login when an account has expired; `cx use <pro|plus|apple>` switches
   directly and checks quota if switching or restarting fails.
   Prefer native cc-switch commands over extracting credentials or generating
