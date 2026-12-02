@@ -244,7 +244,28 @@ EOF
         }
         shift
       done
-    ' zsh "${expansions[@]}" </dev/null || return 1
+
+      if [[ $1 == bare ]]; then
+        # Simulate a nested shell that inherited the previous fd configuration.
+        export FZF_DEFAULT_COMMAND="fd --type f --hidden --follow"
+        export FZF_CTRL_T_COMMAND="fd --type f --type l --hidden --follow"
+        export FZF_ALT_C_COMMAND="fd --type d --hidden --follow"
+      fi
+      fzf() { :; }  # Stand in for the upstream --zsh bindings.
+      source "$ZDOTDIR/.config/fzf/fzfrc.sh"
+      case "$1" in
+        bare)
+          [[ ! -v FZF_DEFAULT_COMMAND && ! -v FZF_CTRL_T_COMMAND && ! -v FZF_ALT_C_COMMAND ]]
+          ;;
+        packaged|complete)
+          finder=fd
+          [[ $1 == packaged ]] && finder=fdfind
+          [[ $FZF_DEFAULT_COMMAND == "$finder --type f --hidden --follow" &&
+             $FZF_CTRL_T_COMMAND == "$finder --type f --type l --hidden --follow" &&
+             $FZF_ALT_C_COMMAND == "$finder --type d --hidden --follow" ]]
+          ;;
+      esac || { print -u2 -r -- "Incorrect fzf candidate commands for $1"; exit 1; }
+    ' zsh "${expansions[@]}" "$profile" </dev/null || return 1
   done
 
   # Source the startup files with a fixture platform to keep Homebrew and

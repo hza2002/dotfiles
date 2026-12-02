@@ -31,9 +31,19 @@ export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS"\
 
 _gen_fzf_default_opts
 
-export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow'
-export FZF_CTRL_T_COMMAND='fd --type f --type l --hidden --follow'
-export FZF_ALT_C_COMMAND='fd --type d --hidden --follow'
+() {
+  local finder
+  for finder in fd fdfind; do
+    whence -p "$finder" >/dev/null || continue
+    export FZF_DEFAULT_COMMAND="$finder --type f --hidden --follow"
+    export FZF_CTRL_T_COMMAND="$finder --type f --type l --hidden --follow"
+    export FZF_ALT_C_COMMAND="$finder --type d --hidden --follow"
+    return
+  done
+  # Use fzf's walker even when the parent shell exported fd commands.
+  # An empty widget command would disable its key binding.
+  unset FZF_DEFAULT_COMMAND FZF_CTRL_T_COMMAND FZF_ALT_C_COMMAND
+}
 
 # Paste the selected files and directories onto the command-line
 # --preview '[ -d {} ] && { tree -C {}; } || { bat -n --color=always {}; }'
