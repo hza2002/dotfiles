@@ -483,6 +483,9 @@ After one warm-up, it times nine plugin invocations, checks the records from
 each, and reports the median and maximum. The median budget is 250 ms for
 plugin startup and all 20 writes together.
 
+TOML syntax checks use Python 3.11 or newer, or the `tomli` package with an
+older Python 3. They run offline and do not require the configured applications.
+
 Only selected checks require their tools. Platform-specific runtime checks run
 only on supported systems; skipped checks are reported. A failing check does not
 stop the run: failures are listed together at its end and it exits non-zero.
