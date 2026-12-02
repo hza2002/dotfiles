@@ -256,8 +256,9 @@ systems additionally need a supported clipboard helper; headless hosts do not.
 
 ## Neovim
 
-On devices that use this configuration, run `stow -t "$HOME" nvim` from the
-repository root. Deployment is complete when `stow -nv -t "$HOME" nvim`
+On devices that use this configuration, run `stow -d . -t "$HOME" nvim` from
+the repository root. Verify that `~/.config/nvim/init.lua` links to this
+checkout's `nvim/.config/nvim/init.lua` and that `stow -nv -d . -t "$HOME" nvim`
 reports no pending links or conflicts. Linking works offline and can precede
 installation of the editor.
 
@@ -466,11 +467,16 @@ committing several components at once. Run the full `./check` only for changes
 to shared checking and linking behavior (the `check` script, `.stowrc`), or
 when repository-wide validation is explicitly requested.
 
+Stow profile and component checks use temporary homes and this checkout's
+`.stowrc`. During deployment, verify the selected modules on the device
+using their package instructions.
+
 | Command | Scope |
 | --- | --- |
-| `./check` | All repository and component checks |
+| `./check` | Repository and component checks for the current platform |
 | `./check repo` | Cross-package Stow, repository syntax, agent layout |
 | `./check agent-config live` | Explicit read-only check of this machine's installed instruction links and CC Switch prompt policy |
+| `./check cx-cli` | Codex account CLI tests |
 | `./check sketchybar` | All SketchyBar tests |
 | `./check sketchybar volume` | Volume classification and plugin boundary tests |
 | `./check sketchybar front_app` | Only `front_app_test.sh` |

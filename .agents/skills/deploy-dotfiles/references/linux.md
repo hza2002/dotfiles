@@ -43,11 +43,11 @@ When coding agents are selected, link `agent-config` to install their shared
 instructions. The `cx-cli` account commands require cc-switch with configured
 Codex providers.
 
-Read the current README contracts before selecting providers. The normal
-headless profile is `bat btop cx-cli gnupg nvim starship tmux yazi zsh`; omit `gnupg` on
-a host that does not sign commits, and do not deploy macOS-only, GUI-only,
-`tools`, `chrome-icon`, Raycast, Yabai, SketchyBar, or Ghostty packages to a
-server.
+Read the README contracts before selecting providers. Common headless
+packages include `bat`, `btop`, `cx-cli`, `nvim`, `starship`, `tmux`, `yazi`,
+and `zsh`. Link the packages selected for this host. Include `gnupg` when
+the host uses GnuPG to sign commits. Keep macOS and GUI-only packages off
+headless servers.
 
 Apply the following package instructions only to modules in the agreed contract.
 

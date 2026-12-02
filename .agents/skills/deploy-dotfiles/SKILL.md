@@ -110,9 +110,11 @@ or partial installation as incomplete, including a previously working module
 that lost its links or registration. Modules outside the list need no checks
 or dependencies.
 
-For each module on that list, run the narrowest applicable selector from
-`./check --help` on the target. For `nvim`, verify the Stow links as described
-in the README and leave the first launch and plugin installation to the user.
+For each module on that list, run its narrowest `./check` selector if one
+is listed in `./check --help`. Stow tests use temporary homes. Verify the
+actual installation on the target even when the repository checks pass.
+For `nvim`, follow the README's link checks and leave the first launch and
+plugin installation to the user.
 For other modules, check their live links and behavior in the user's shell or
 application, following the README. Verify optional toolchains only when the
 contract includes them. For an instruction-only

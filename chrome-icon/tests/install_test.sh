@@ -7,7 +7,7 @@ TEST_HOME=$(mktemp -d "${TMPDIR:-/tmp}/chrome-icon-install-test.XXXXXX")
 trap 'rm -rf "$TEST_HOME"' EXIT
 
 cd "$REPO_ROOT"
-stow --target "$TEST_HOME" chrome-icon
+HOME="$TEST_HOME" stow --dir . --target "$TEST_HOME" chrome-icon
 
 HOME="$TEST_HOME" "$TEST_HOME/.local/libexec/install-chrome-icon-agent" >/dev/null
 
