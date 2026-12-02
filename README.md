@@ -256,31 +256,27 @@ systems additionally need a supported clipboard helper; headless hosts do not.
 
 ## Neovim
 
-The Neovim package targets Neovim 0.12 or newer. Use Homebrew on macOS and
-Neovim's official stable release archive under `~/.local` on Linux or WSL; do
-not use the Ubuntu or Debian package. [`lazyvim.json`](nvim/.config/nvim/lazyvim.json)
-and the files under [`lua/plugins`](nvim/.config/nvim/lua/plugins) are the source
-of truth for enabled language support and external toolchains.
+On devices that use this configuration, run `stow -t "$HOME" nvim` from the
+repository root. Deployment is complete when `stow -nv -t "$HOME" nvim`
+reports no pending links or conflicts. Linking works offline and can precede
+installation of the editor.
+
+When you are ready to install plugins, start `nvim` with Git and network
+access. The configuration bootstraps lazy.nvim, which installs missing
+plugins. Use Neovim 0.12 or newer from Homebrew on macOS or the official
+stable release archive under `~/.local` on Linux or WSL. Language support and
+tooling are configured in [`lazyvim.json`](nvim/.config/nvim/lazyvim.json)
+and [`lua/plugins`](nvim/.config/nvim/lua/plugins). [LazyVim installation](https://www.lazyvim.org/installation)
+
+To align an existing installation with `lazy-lock.json`, run `:Lazy restore`
+inside Neovim. Editor operations can write through the Stow links, so review
+changes to `lazy-lock.json` and `lazyvim.json` before committing them.
+[lazy.nvim lockfile](https://lazy.folke.io/usage/lockfile)
 
 Standalone Neovim uses Yazi to browse directories when both `yazi` and `ya`
 are available. If either command is missing, `nvim <directory>`,
 `<leader>e`, and `<leader>E` open Neo-tree. From a file buffer,
 `:edit <directory>` can use Neovim's built-in netrw browser.
-
-On a device that uses this module, install the base command-line dependencies
-and link the package. From the repository root, run this command before the
-first interactive launch and when deploying changes to the module:
-
-```sh
-python3 .agents/skills/deploy-dotfiles/scripts/verify-neovim.py
-```
-
-The command uses temporary copies of `lazy-lock.json` and `lazyvim.json`.
-It restores active plugins to their pinned revisions, runs their builds, installs the Mason
-tools and language servers selected by the effective configuration, and loads
-each required Tree-sitter parser. It checks Mason's installation receipts and
-executable links. A failed check or a 15-minute deployment timeout returns a
-nonzero exit code. Resolve the reported failure and rerun the same command.
 
 ## macOS Personal Utilities
 

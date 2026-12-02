@@ -53,13 +53,11 @@ Apply the following package instructions only to modules in the agreed contract.
 
 - Use `apt` for approved stable system dependencies.
 - Use the official signed Yazi APT repository described by the current upstream.
-- Install Neovim's official stable release under `~/.local`; do not use the
-  older Ubuntu or Debian package.
+- When the plan includes installing the Neovim executable, use the official
+  stable release under `~/.local`.
 - Use pinned upstream release artifacts under `~/.local` when the repository
   contract rejects or cannot obtain a distribution package.
 - Keep shell plugins, editor plugins, caches, and application state user-local.
-- For Neovim, run the [Neovim deployment command](../../../../README.md#neovim)
-  after linking and before the first interactive launch.
 - Include SDKs and runtimes when a selected module requires them or when the
   device's contract selects them as optional toolchains. Include databases,
   containers, agents, and GPU tooling only when explicitly selected.
@@ -93,7 +91,6 @@ methods on the device's acceptance list.
   as `lzd` requires its target only when LazyDocker is included. Verify
   `alias rm='trash-put'` when trash-cli is installed.
 - Stow targets and any server-local diff;
-- a successful deployment command and a working interactive launch for Neovim;
 - GnuPG terminal pinentry on signing hosts, tmux start/detach/reattach,
   Yazi plugins, Bat theme/cache, Starship, btop transparency, and
   trash behavior;

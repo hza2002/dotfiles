@@ -111,10 +111,11 @@ that lost its links or registration. Modules outside the list need no checks
 or dependencies.
 
 For each module on that list, run the narrowest applicable selector from
-`./check --help` on the target. Verify the installation separately through its
-live links and behavior in the user's actual shell or application. For modules
-without a selector, use the README's runtime checks. Verify optional
-toolchains only when the contract includes them. For an instruction-only
+`./check --help` on the target. For `nvim`, verify the Stow links as described
+in the README and leave the first launch and plugin installation to the user.
+For other modules, check their live links and behavior in the user's shell or
+application, following the README. Verify optional toolchains only when the
+contract includes them. For an instruction-only
 `agent-config` install, verify its four Stow links. Use
 `./check agent-config live` when the device also uses the documented CC Switch
 prompt policy. Record checks blocked by missing prerequisites and the evidence
