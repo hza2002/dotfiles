@@ -11,8 +11,8 @@ Collect read-only evidence for:
   disk, memory, and current shell;
 - login identity, home ownership, groups, sudo capability, active sessions, and
   whether sudo requires a password;
-- SSH authentication, authorized-key modes, password-login policy, keepalives,
-  and a second usable access path;
+- for SSH deployments, authentication, authorized-key modes, password-login
+  policy, keepalives, and a second usable access path;
 - installed packages, user-local binaries, package sources, existing dotfiles,
   shell plugins, Neovim state, tmux sessions, and conflicts;
 - outbound access to package and Git hosts and any approved proxy.
@@ -23,15 +23,17 @@ the audit and ask before adapting package management.
 
 ## Confirm Access and Privilege
 
-The deployment contract must state the account, home, login shell, SSH-key and
-password-login policy, sudo policy, and whether system-wide effects are allowed.
+State the account, home, login shell, sudo policy, and whether system-wide
+effects are allowed. Include the SSH-key and password-login policy for targets
+accessed through SSH or when SSH setup is requested.
 
 When account, SSH, sudoers, or daemon changes are approved:
 
 1. Show the exact change and rollback first.
 2. Keep the current administrative session open.
 3. Install public keys only; never copy a private key.
-4. Verify a fresh second SSH login and sudo behavior before continuing.
+4. Verify continued access from a fresh session and the approved sudo behavior
+   before continuing. Use a second SSH login for remote access or SSH changes.
 
 Do not default to unrestricted passwordless sudo on a shared server.
 
@@ -46,6 +48,8 @@ headless profile is `bat btop cx-cli gnupg nvim starship tmux yazi zsh`; omit `g
 a host that does not sign commits, and do not deploy macOS-only, GUI-only,
 `tools`, `chrome-icon`, Raycast, Yabai, SketchyBar, or Ghostty packages to a
 server.
+
+Apply the following package instructions only to modules in the agreed contract.
 
 - Use `apt` for approved stable system dependencies.
 - Use the official signed Yazi APT repository described by the current upstream.
@@ -78,16 +82,17 @@ system package transaction before installing it. Do not incidentally run
 
 ## Verify Linux
 
-Use a fresh SSH login or WSL session and verify:
+Use a fresh session on the target. Use SSH for a remote deployment and a new
+local terminal for local Linux or WSL. Apply these checks to modules and access
+methods on the device's acceptance list.
 
-- identity, home ownership, shell, SSH, and approved sudo behavior;
+- identity, home ownership, shell, and approved sudo behavior;
 - login and interactive Zsh startup without errors;
 - PATH ordering and actual command resolution;
-- the shell command inventory, derived from the tracked configuration rather than
-  assumed: every `abbr`, `alias`, `lazyload`, and Oh My Zsh plugin in the tracked
-  Zsh configuration (`zsh/.zshrc` and `zsh/.config/zsh/`) names a command the
-  host must provide, and each one must resolve in a fresh login shell.
-  `alias rm='trash-put'` is only a safety net while trash-cli is installed;
+- for Zsh, load its configured plugins and verify commands required by the
+  README and the selected Linux integrations. An optional abbreviation such
+  as `lzd` requires its target only when LazyDocker is included. Verify
+  `alias rm='trash-put'` when trash-cli is installed.
 - Stow targets and any server-local diff;
 - Neovim pins: `git status --porcelain -- nvim/.config/nvim/lazy-lock.json` is
   clean and every installed plugin directory sits on its locked commit;
@@ -95,6 +100,7 @@ Use a fresh SSH login or WSL session and verify:
   completion, Yazi plugins, Bat theme/cache, Starship, btop transparency, and
   trash behavior;
 - proxy name resolution and an end-to-end request when proxying is included;
-- a second SSH connection remains possible.
+- a second SSH connection succeeds when remote access or an SSH change is
+  part of the deployment.
 
 Report pending service restarts or reboot notices without acting on them.

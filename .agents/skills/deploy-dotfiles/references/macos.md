@@ -11,8 +11,13 @@ Collect read-only evidence for:
   state, disk space, current shell, Xcode Command Line Tools, and Homebrew;
 - existing dotfiles, Stow links, Homebrew formulas/casks/taps, applications,
   fonts, LaunchAgents, services, permissions, and conflicting files;
+- if Raycast is installed, its local extensions in Settings → Extensions.
+  Match them to repository manifests by name and author, and record which
+  commands are enabled. A matching bundle under `~/.config/raycast/extensions/`
+  is evidence of a local copy when GUI verification is pending.
 - installed agents and private machine state required by selected modules;
-- network access to Homebrew, GitHub, npm, and documented release sources.
+- network access to the package and release sources required by the selected
+  modules.
 
 Generated LaunchAgent paths must come from the current home directory.
 Do not import secrets, private inventories, browser
@@ -26,12 +31,12 @@ Read the current README for the exact dependency and module contracts.
 - Show every non-core tap and its upstream owner, then wait for approval before
   adding it.
 - Keep the system `/bin/zsh`; do not install a second Homebrew Zsh.
-- Pause for the private `XQzhaopaiti0517` font rather than downloading or storing
-  it.
-- Explain and pause for Yabai's current partial-SIP Recovery change. Never change
-  SIP automatically.
-- Pause for Accessibility access to yabai/skhd and Screen Recording access to
-  yabai. Do not claim success until the user completes and verifies them.
+- For SketchyBar, check its Yabai dependency and pause if its private
+  `XQzhaopaiti0517` font is missing.
+- For Yabai, check the installed release's partial-SIP requirement, Accessibility
+  for yabai/skhd, and Screen Recording for yabai before starting the service.
+  Pause for missing permissions. The user performs any required SIP change
+  from Recovery.
 
 Treat restart, logout, and reboot requirements as explicit gates, not incidental
 installation steps.
@@ -57,9 +62,9 @@ For selected modules, preserve this order:
    yabai, skhd, and borders through their documented service commands.
 4. Link SketchyBar after its dependencies and fonts, run its
    `install-app-font`, start SketchyBar, and verify both bar and helper.
-5. For selected Raycast extensions, install dependencies from each lockfile,
-   test and build from repository source, and treat Raycast's installed copy as
-   generated output.
+5. For each Raycast extension approved for installation, run `npm ci` in its
+   source directory, then `npm run dev` to register it. Stop the watcher after
+   registration. Raycast keeps the installed copy. [Raycast local extension workflow](https://developers.raycast.com/basics/create-your-first-extension#use-your-extension)
 
 Do not run `gruvifier` or `ricon` during deployment. Do not create browser
 profiles, private Raycast inventories, VPN credentials, icon input directories,
@@ -67,13 +72,13 @@ GnuPG keys, or SSH inventories on the user's behalf.
 
 ## Verify macOS
 
-Open a fresh terminal and verify:
+Use the following checks for modules on the device's acceptance list. Check
+shell behavior in a fresh terminal and desktop behavior in the logged-in GUI.
 
 - `/bin/zsh` is the login shell and starts without cache/version errors;
-- the shell command inventory, derived from the tracked configuration rather than
-  assumed: every `abbr`, `alias`, `lazyload`, and Oh My Zsh plugin in the tracked
-  Zsh configuration (`zsh/.zshrc` and `zsh/.config/zsh/`) names a command the
-  host must provide, and each one must resolve in a fresh login shell;
+- Zsh loads the configured plugins and resolves the commands required by the
+  README and the selected macOS integrations. An abbreviation for an optional
+  tool only needs a working target when that tool is included.
 - Homebrew PATH ordering, linked packages, Bat cache/theme, btop transparency,
   Starship, GnuPG pinentry, tmux, Neovim, Yazi, Ghostty, and selected personal
   utilities;
@@ -84,9 +89,13 @@ Open a fresh terminal and verify:
 - Yabai, skhd, borders, scripting addition, permissions, rules, signals, and
   service restart behavior;
 - SketchyBar, its generated icon map, compiled helper, fonts, and Yabai events;
-- Raycast extension tests, lint, build, private inventory boundaries, and live
-  integration for selected extensions;
-- `./check` completes without rewriting tracked files.
+- For each included Raycast extension, run `./check raycast <extension>` from
+  the repository root. It builds into a temporary directory and runs tests and
+  lint. Confirm registration in Raycast. Open an enabled command to check that
+  its view loads. If the user disabled all commands, preserve that choice and
+  record the launch check as inapplicable. If the GUI is unavailable, record
+  live verification as pending. A device with only the `server` extension
+  runs `./check raycast server`.
 
-Report any permission, SIP, private-font, sign-in, or GUI action still awaiting
-the user as incomplete rather than silently skipping it.
+Report outstanding permissions, fonts, sign-in, or GUI steps against the
+specific module that needs them.

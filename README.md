@@ -11,6 +11,11 @@ audits the target, follows the installation contracts in this README, links
 explicit GNU Stow packages, and verifies the result. The repository deliberately
 does not provide or maintain a standalone bootstrap program.
 
+Deployment verifies the repository modules already installed on the target
+and any additions requested for that device. Each Raycast extension counts
+as its own module. A missing or partial installation on the agreed list is
+reported as incomplete.
+
 Tracked dotfiles remain configuration source. Module-owned installers handle
 the few operations that need deterministic local behavior, while `./check`
 provides scoped checks and the repository-wide validation gate. Stow runs from
@@ -443,7 +448,7 @@ when repository-wide validation is explicitly requested.
 | `./check ghostty` | Ghostty configuration |
 | `./check chrome-icon` | Chrome icon installer and plist files |
 | `./check tools` | Personal command links, entry points, and CC Switch pairing and recovery tests |
-| `./check raycast network-control` | One extension's tests and lint |
+| `./check raycast network-control` | One extension's build, tests, and lint |
 | `./check raycast` | All extensions |
 
 Component checks cover scoped syntax and whitespace, plus links for Stow packages. SketchyBar accepts any existing `*_test.sh` stem, such as

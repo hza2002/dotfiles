@@ -53,19 +53,28 @@ Inspect the repository and target read-only. Resolve:
 Use current source and runtime state as evidence. When the README, skill, and
 machine disagree, report the drift before planning.
 
+Identify repository modules already deployed on the target from their Stow
+links, module-owned installation records, or application registration. Record
+partial or broken installations. A checkout or an installed application alone
+does not establish that the device uses its dotfiles module.
+
 ## Phase 2: Agree on the Contract
 
 Present two flat lists headed `Will do` and `Will not do`. Include, as applicable:
 
-- exact target and selected Stow packages;
+- exact target and all repository modules already deployed on it, plus
+  requested additions. Apply explicit exclusions. Name each Stow package and
+  each Raycast extension.
 - system-wide and user-local dependencies, their provider, version policy, and
   trust boundary;
 - files or links to create or replace, conflicts, backups, and rollback;
 - accounts, authentication, sudo, permissions, services, and restarts;
 - private or manual state the user must supply;
-- verification steps and known residual risks.
+- verification steps for each included module, its required dependencies and
+  manual steps, and known residual risks.
 
-Wait for approval of the complete contract. Before any later privileged,
+Distinguish checks on existing installations from changes needed to repair
+them. Wait for approval of the complete contract. Before any later privileged,
 security-sensitive, authentication, or conflicting-file change not already
 shown exactly, stop and obtain focused approval.
 
@@ -90,10 +99,20 @@ management, or services.
 
 ## Phase 4: Verify and Report
 
-Verify through the way the user will actually work: a fresh terminal or SSH
-login, the configured shell, linked paths, selected tools, services, and module
-behavior. Run `./check` after its declared dependencies are installed. Do not
-treat command presence or configuration parsing alone as full success.
+Recheck every module on the agreed list after deployment. Report any missing
+or partial installation as incomplete, including a previously working module
+that lost its links or registration. Modules outside the list need no checks
+or dependencies.
+
+For each module on that list, run the narrowest applicable selector from
+`./check --help` on the target. Verify the installation separately through its
+live links and behavior in the user's actual shell or application. For modules
+without a selector, use the README's runtime checks. For an instruction-only
+`agent-config` install, verify its four Stow links. Use
+`./check agent-config live` when the device also uses the documented CC Switch
+prompt policy. Record checks blocked by missing prerequisites and the evidence
+still needed. Reserve the full `./check` for an explicit repository-wide
+validation request.
 
 Report:
 
