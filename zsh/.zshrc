@@ -166,10 +166,19 @@ fi
 
 ########################## 🔽 ABBREVIATION 🔽 ###################
 # Dotfile-owned abbreviations are session-only and silent at startup.
-abbr -S -f --quieter cat='bat' # Syntax highlighting and Git integration.
-abbr -S -f --quieter df='duf'
-abbr -S -f --quieter du='dust'
-abbr -S -f --quieter find='fd .' # Search recursively; fd still honors ignore rules.
+if whence -p bat >/dev/null; then
+  abbr -S -f --quieter cat='bat'
+elif whence -p batcat >/dev/null; then
+  abbr -S -f --quieter cat='batcat'
+fi
+whence -p duf >/dev/null && abbr -S -f --quieter df='duf'
+whence -p dust >/dev/null && abbr -S -f --quieter du='dust'
+# The interactive search honors fd's ignore rules.
+if whence -p fd >/dev/null; then
+  abbr -S -f --quieter find='fd .'
+elif whence -p fdfind >/dev/null; then
+  abbr -S -f --quieter find='fdfind .'
+fi
 unalias l la ll ls lsa 2>/dev/null # Remove Oh My Zsh list aliases.
 abbr -S -f --quieter ls='eza --git --group-directories-first --icons=auto'
 abbr -S --quieter ll='eza --long --git --group-directories-first --icons=auto'

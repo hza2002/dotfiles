@@ -172,7 +172,11 @@ fi
 EOF
   chmod +x "$test_home/.local/bin/fnm"
   cat >"$test_home/.oh-my-zsh/oh-my-zsh.sh" <<'EOF'
-function abbr() { :; }
+typeset -gA session_abbr
+function abbr() {
+  local entry=${argv[-1]}
+  [[ ${argv[1]} == -S ]] && session_abbr[${entry%%=*}]=${entry#*=}
+}
 function bindkey() { :; }
 typeset -ga lazyloaded_commands
 function lazyload() {
@@ -213,9 +217,38 @@ EOF
     done
   done
 
+  # Add optional CLI tools in stages. Each fresh shell sees only this bin directory.
+  local cli_bin="$CHECK_ROOT/zsh-cli-bin"
+  mkdir -p "$cli_bin"
+  ln -s /usr/bin/tty "$cli_bin/tty"
+  local profile tool
+  local -a expansions
+  for profile in bare packaged complete; do
+    case "$profile" in
+      bare) expansions=('' '' '' '') ;;
+      packaged)
+        for tool in batcat dust fdfind; do ln -s /bin/sh "$cli_bin/$tool"; done
+        expansions=(batcat '' dust 'fdfind .')
+        ;;
+      complete)
+        for tool in bat duf fd; do ln -s /bin/sh "$cli_bin/$tool"; done
+        expansions=(bat duf dust 'fd .')
+        ;;
+    esac
+    "${shell_env[@]}" ZSH_OS=fixture PATH="$cli_bin" /bin/zsh -fic '
+      source "$ZDOTDIR/.zshrc"
+      for name in cat df du find; do
+        [[ ${session_abbr[$name]-} == "$1" ]] || {
+          print -u2 -r -- "$name: expected <$1>, got <${session_abbr[$name]-}>"
+          exit 1
+        }
+        shift
+      done
+    ' zsh "${expansions[@]}" </dev/null || return 1
+  done
+
   # Source the startup files with a fixture platform to keep Homebrew and
   # other host package directories out of the toolchain checks.
-  local profile tool
   local fixture_home="$CHECK_ROOT/zsh-toolchains"
   mkdir -p "$fixture_home/.local/bin" "$fixture_home/.oh-my-zsh" \
     "$fixture_home/.jenv/shims" "$fixture_home/miniconda3/bin"
