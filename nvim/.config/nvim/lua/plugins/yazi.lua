@@ -1,7 +1,11 @@
--- yazi as the file explorer, replacing LazyVim's default neo-tree.
+local use_yazi = not vim.g.vscode
+  and vim.fn.executable("yazi") == 1
+  and vim.fn.executable("ya") == 1
+
 return {
   {
     "mikavilpas/yazi.nvim",
+    cond = use_yazi,
     version = "*",
     -- Load at startup so the netrw hijack is registered before opening a directory.
     lazy = false,
@@ -24,6 +28,7 @@ return {
     end,
   },
 
-  -- Disable LazyVim's default explorer; yazi takes over <leader>e / <leader>E.
-  { "nvim-neo-tree/neo-tree.nvim", enabled = false },
+  -- Give Yazi the explorer mappings when available. Keep both plugins' pins
+  -- and checkouts when switching between devices or VS Code.
+  { "nvim-neo-tree/neo-tree.nvim", cond = not use_yazi and not vim.g.vscode },
 }

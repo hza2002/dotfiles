@@ -253,6 +253,11 @@ not use the Ubuntu or Debian package. [`lazyvim.json`](nvim/.config/nvim/lazyvim
 and the files under [`lua/plugins`](nvim/.config/nvim/lua/plugins) are the source
 of truth for enabled language support and external toolchains.
 
+Standalone Neovim uses Yazi to browse directories when both `yazi` and `ya`
+are available. If either command is missing, `nvim <directory>`,
+`<leader>e`, and `<leader>E` open Neo-tree. From a file buffer,
+`:edit <directory>` can use Neovim's built-in netrw browser.
+
 The deployment contract is to install the base command-line dependencies, link
 the package, and synchronize the revisions pinned in
 [`lazy-lock.json`](nvim/.config/nvim/lazy-lock.json) with
