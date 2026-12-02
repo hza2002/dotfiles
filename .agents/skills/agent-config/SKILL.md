@@ -40,27 +40,21 @@ never track it in this repository.
   task needs. It does not store live state — discover that with the commands
   below. Update it only when a durable decision, boundary, failure mode, or
   recipe changes.
-- The macOS compatibility checker lives in `scripts/ccswitch-update-check`.
-  The `tools` Stow package exposes it as `~/.local/bin/ccswitch-update-check`.
-  The CLI and GUI share this database and each migrates it forward to its own
-  `SCHEMA_VERSION` on open, so only equal schema versions coexist. Run
-  `ccswitch-update-check` before commands that open the database; it is manual
-  and intentionally not in the `update` abbreviation. It reports installed and
-  latest versions plus the highest equal-schema pair. Both packages are pinned
-  in Homebrew; never upgrade one alone. When it reports a newer pair, run
-  `ccswitch-update-check --upgrade`, confirm, and let it upgrade and re-pin
-  both. It backs up the
-  database first and only runs when both targets are the latest versions in
-  their Homebrew taps; if the highest compatible pair needs an older desktop,
-  it reports that and waits rather than rebuilding the local tap. If an
-  upgrade fails midway and the two schemas differ, do not run either tool
-  until they match again; restore the printed backup if needed. The desktop
-  app may come from the local tap `ghot/pins` while the official cask is ahead
-  of the CLI; keep that tap until `--upgrade` switches back to the official
-  cask. Disable the app's own auto-update: it bypasses
-  brew pins. Never `brew uninstall --cask ... --zap` (it deletes
-  `~/.cc-switch`). If the database is newer than both tools, restore a
-  pre-migration backup from `~/.cc-switch/backups/`; do not downgrade schema.
+- On macOS, run `ccswitch-update-check --check` before maintenance that opens the
+  shared database. It reports the installed versions, both stable upstream
+  releases, their schema versions, the newest eligible pair, Homebrew pins,
+  and desktop update policy. An unavailable upstream or unknown schema leaves
+  the upgrade unverified. Keep desktop automatic downloads off and both
+  packages pinned. For an interactive check and upgrade, run `ccswitch-update-check`
+  with both apps closed. The user confirms the target before any package
+  replacement. The updater uses fixed, digest-verified releases including
+  historical compatible versions, checks the live CLI schema in an isolated
+  directory, and verifies both pins. See README → Agent Config.
+  If replacement fails, the updater attempts to restore the prior versions
+  and pins. On interruption or incomplete recovery, keep both apps closed,
+  inspect the installed pair, and use the printed recovery file. Database
+  restoration requires separate approval. Never use `brew uninstall --zap`
+  or lower SQLite's `user_version`.
 - cc-switch: `cc-switch --version`; `cc-switch provider list -a claude` and
   `-a codex` (the default app is claude; never run `provider current` — it
   prints the API key); `cc-switch prompts current -a codex` (expected: no

@@ -1,418 +1,283 @@
-#!/bin/sh
-# Check cc-switch CLI/GUI database-schema compatibility and optionally upgrade
-# both together. The CLI and GUI share ~/.cc-switch/cc-switch.db and migrate it
-# forward to their own SCHEMA_VERSION on open, so harmonious coexistence needs
-# equal schema versions.
-#
-#   ccswitch-update-check             report installed/latest versions and the
-#                                     highest equal-schema pair
-#   ccswitch-update-check --upgrade   show the target pair and, after y/N,
-#                                     upgrade both via Homebrew and re-pin
-#
-# Check mode always exits 0. Upgrade mode exits non-zero on refusal/failure.
-# Network failures degrade to local-only output. Schema lookups are cached in
-# ~/.cache/ccswitch-update-check/schema.tsv (release tags are immutable).
+#!/usr/bin/env python3
+"""Inspect or explicitly upgrade the compatible Homebrew CC Switch pair on macOS."""
+import argparse
+from contextlib import closing, contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
 
-CCS_HOME=${CC_SWITCH_CONFIG_DIR:-$HOME/.cc-switch}
-CCS_DB="$CCS_HOME/cc-switch.db"
-GUI_APP="/Applications/CC Switch.app"
-CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/ccswitch-update-check
-SCHEMA_CACHE="$CACHE_DIR/schema.tsv"
-CLI_REPO=SaladDay/cc-switch-cli
-GUI_REPO=farion1231/cc-switch
-MODE=check
+# Homebrew/Stow entry points are symlinks. Keep import caches out of the checkout.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ccswitch_brew as brew
+from ccswitch_pair import discover
 
-case "${1:-}" in
-  ""|--check) MODE=check ;;
-  --upgrade) MODE=upgrade ;;
-  -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) printf 'Unknown argument: %s\n' "$1" >&2; exit 64 ;;
-esac
+ROLES = ("cli", "gui")
 
-if command -v timeout >/dev/null 2>&1; then
-  TIMEOUT=timeout
-elif command -v gtimeout >/dev/null 2>&1; then
-  TIMEOUT=gtimeout
-else
-  TIMEOUT=
-fi
-run_limited() {
-  _secs=$1; shift
-  if [ -n "$TIMEOUT" ]; then "$TIMEOUT" "$_secs" "$@"; else "$@"; fi
-}
 
-if [ -t 1 ]; then
-  green=$(printf '\033[1;32m')
-  red=$(printf '\033[1;31m')
-  yellow=$(printf '\033[1;33m')
-  reset=$(printf '\033[0m')
-else
-  green=; red=; yellow=; reset=
-fi
+def database_schema(path):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        return db.execute("PRAGMA user_version").fetchone()[0]
 
-is_num() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
-schema_cached() {
-  [ -f "$SCHEMA_CACHE" ] || return 1
-  awk -v r="$1" -v t="$2" '
-    $1 == r && $2 == t && $3 ~ /^[0-9]+$/ { print $3; found = 1; exit }
-    END { exit !found }' "$SCHEMA_CACHE"
-}
+def backup_database(path):
+    directory = path.parent / "backups"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise RuntimeError(f"备份目录必须属于当前用户且权限为 0700：{directory}")
+    fd, filename = tempfile.mkstemp(prefix="db_backup_pre-pair-", suffix=".db", dir=directory)
+    os.close(fd)
+    backup = Path(filename)
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(sqlite3.connect(backup)) as dest:
+                source.backup(dest)
+                if dest.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise RuntimeError("数据库备份校验失败")
+        return backup
+    except BaseException:
+        backup.unlink(missing_ok=True)
+        raise
 
-schema_fetch() {
-  _content=$(run_limited 20 gh api \
-    "repos/$1/contents/src-tauri/src/database/mod.rs?ref=$2" \
-    --jq '.content' 2>/dev/null) || return 1
-  _schema=$(printf '%s' "$_content" | base64 -d 2>/dev/null \
-    | sed -nE 's/.*SCHEMA_VERSION: *i32 *= *([0-9]+).*/\1/p' | head -n 1)
-  [ -n "$_schema" ] || return 1
-  mkdir -p "$CACHE_DIR" 2>/dev/null
-  printf '%s\t%s\t%s\n' "$1" "$2" "$_schema" >>"$SCHEMA_CACHE" 2>/dev/null
-  printf '%s\n' "$_schema"
-}
 
-schema_at() { schema_cached "$1" "$2" || schema_fetch "$1" "$2"; }
+def check_gui_policy():
+    settings = Path.home() / ".cc-switch/settings.json"
+    if settings.exists():
+        with settings.open() as f:
+            config = json.load(f)
+        if not isinstance(config, dict):
+            raise RuntimeError(f"无法读取桌面更新设置：{settings}")
+        auto_update = config.get("autoUpdateEnabled", False)
+        if auto_update is not False:
+            raise RuntimeError("请先在 CC Switch 桌面端关闭自动下载更新，然后退出应用再升级。")
 
-release_tags() {
-  run_limited 25 gh api "repos/$1/releases?per_page=$2" \
-    --jq '.[] | select(.prerelease == false and .draft == false) | .tag_name' 2>/dev/null
-}
 
-db_schema() {
-  [ -f "$CCS_DB" ] || return 1
-  _v=$(sqlite3 -cmd '.timeout 1000' "$CCS_DB" 'pragma user_version;' 2>/dev/null) || return 1
-  is_num "$_v" || return 1
-  printf '%s\n' "$_v"
-}
+def ensure_idle():
+    result = subprocess.run(["pgrep", "-x", "cc-switch"], stdout=subprocess.DEVNULL)
+    if result.returncode == 0:
+        raise RuntimeError("CC Switch 正在运行；请先退出桌面端、TUI 和 CLI 再继续。")
+    if result.returncode != 1:
+        raise RuntimeError("无法确认 CC Switch 进程状态。")
 
-cli_version() { cc-switch --version 2>/dev/null | awk '{ print $2; exit }'; }
 
-# Force the CLI's "database newer than supported" error and parse its limit.
-# This stays version-agnostic without trusting a hardcoded compatibility table.
-cli_schema_probe() {
-  _tmp=$(mktemp -d "${TMPDIR:-/tmp}/ccswitch-check.XXXXXX") || return 1
-  sqlite3 "$_tmp/cc-switch.db" 'pragma user_version=999;' 2>/dev/null \
-    || { rm -rf "$_tmp"; return 1; }
-  _out=$(CC_SWITCH_CONFIG_DIR="$_tmp" CODEX_HOME="$_tmp/codex" \
-    cc-switch provider list -a codex 2>&1)
-  rm -rf "$_tmp"
-  printf '%s\n' "$_out" \
-    | sed -nE 's/.*(最高支持数据库版本|supports database version)[:：] *([0-9]+).*/\2/p' \
-    | tail -n 1
-}
+@contextmanager
+def operation_lock():
+    # cx holds the same flock while an account operation or its writer is alive.
+    directory = Path.home() / ".local/state/cx"
+    directory.mkdir(mode=0o700, exist_ok=True, parents=True)
+    fd = os.open(directory / "operation.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise RuntimeError("cx 操作锁文件异常")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("有其他 cx 或配对升级操作正在运行。") from exc
+        yield
 
-gui_version() {
-  [ -d "$GUI_APP" ] || return 1
-  defaults read "$GUI_APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null
-}
 
-gui_cask_token() {
-  brew list --cask 2>/dev/null | grep -E '^cc-switch(@[^[:space:]]+)?$' | head -n 1
-}
+def verify_cli(schema):
+    # Probe the actual binary with a too-new disposable DB, never a provider query on the real DB.
+    with tempfile.TemporaryDirectory(prefix="ccswitch-schema-") as tmp:
+        with closing(sqlite3.connect(Path(tmp) / "cc-switch.db")) as db:
+            db.execute("PRAGMA user_version = 2147483647")
+        env = dict(os.environ, HOME=tmp, CC_SWITCH_CONFIG_DIR=tmp, CODEX_HOME=tmp + "/codex",
+                   XDG_CONFIG_HOME=tmp + "/config", XDG_DATA_HOME=tmp + "/data",
+                   XDG_STATE_HOME=tmp + "/state", XDG_CACHE_HOME=tmp + "/cache")
+        proc = subprocess.run(["cc-switch", "provider", "list", "-a", "codex"], env=env,
+                              capture_output=True, text=True, timeout=20)
+        limit = re.search(r"(?:最高支持数据库版本|supports database version)[:：]\s*(\d+)",
+                          proc.stdout + proc.stderr)
+        if proc.returncode == 0 or not limit or int(limit[1]) != schema:
+            raise RuntimeError(f"CLI 二进制的数据库版本上限与预期 v{schema} 不一致或无法验证。")
 
-local_state() {
-  db=$(db_schema)
-  inst_cli=$(cli_version)
-  inst_cli_schema=$(cli_schema_probe)
-  inst_gui=$(gui_version)
-  inst_gui_schema=
-  [ -n "$inst_gui" ] && inst_gui_schema=$(schema_at "$GUI_REPO" "v$inst_gui")
-  _pinned=$(brew list --pinned 2>/dev/null)
-  cli_pinned=no
-  printf '%s\n' "$_pinned" | grep -qx 'cc-switch-cli' && cli_pinned=yes
-  gui_pinned=no
-  printf '%s\n' "$_pinned" | grep -qE '^cc-switch(@[^[:space:]]+)?$' && gui_pinned=yes
-}
 
-collect() {
-  local_state
+def version(record):
+    return record["version"] if record else None
 
-  cli_tags=
-  gui_tags=
-  if command -v gh >/dev/null 2>&1; then
-    cli_tags=$(release_tags "$CLI_REPO" 15)
-    gui_tags=$(release_tags "$GUI_REPO" 30)
-  fi
-  latest_cli=$(printf '%s\n' "$cli_tags" | head -n 1)
-  latest_gui=$(printf '%s\n' "$gui_tags" | head -n 1)
-  if [ -z "$latest_cli" ]; then
-    _json=$(run_limited 15 cc-switch update --check --json 2>/dev/null)
-    latest_cli=$(printf '%s' "$_json" \
-      | sed -n 's/.*"targetTag": *"\([^"]*\)".*/\1/p' | head -n 1)
-  fi
-  [ -n "$latest_cli" ] && [ -z "$cli_tags" ] && cli_tags=$latest_cli
 
-  latest_cli_schema=
-  if [ -n "$latest_cli" ]; then
-    if [ "${latest_cli#v}" = "$inst_cli" ]; then
-      latest_cli_schema=$inst_cli_schema
-    else
-      latest_cli_schema=$(schema_at "$CLI_REPO" "$latest_cli")
-    fi
-  fi
-  latest_gui_schema=
-  [ -n "$latest_gui" ] && latest_gui_schema=$(schema_at "$GUI_REPO" "$latest_gui")
+def validate_pair(target, db_path):
+    if not target:
+        raise RuntimeError("没有符合本机数据库及版本约束的稳定配对。")
+    schema = target["schema"]
+    if (not isinstance(schema, int) or any(target[r]["schema"] != schema for r in ROLES)
+            or database_schema(db_path) > schema):
+        raise RuntimeError("目标配对与共享数据库不兼容。")
+    return schema
 
-  target_cli=; target_gui=; target_schema=
-  if [ -n "$cli_tags" ] && [ -n "$gui_tags" ]; then
-    _gtags=$(mktemp "${TMPDIR:-/tmp}/ccswitch-gui-tags.XXXXXX") || _gtags=
-    if [ -n "$_gtags" ]; then
-      printf '%s\n' "$gui_tags" >"$_gtags"
-      for _ct in $cli_tags; do
-        _cs=$(schema_at "$CLI_REPO" "$_ct")
-        is_num "$_cs" || continue
-        while IFS= read -r _gt; do
-          [ -n "$_gt" ] || continue
-          _gs=$(schema_at "$GUI_REPO" "$_gt")
-          if [ "$_gs" = "$_cs" ]; then
-            target_cli=$_ct
-            target_gui=$_gt
-            target_schema=$_cs
-            break 2
-          fi
-        done <"$_gtags"
-      done
-      rm -f "$_gtags"
-    fi
-  fi
 
-  pair_ok=0
-  if is_num "$target_schema" && is_num "$db" && [ "$target_schema" -ge "$db" ]; then
-    pair_ok=1
-  fi
+def verify_target(target, db_path):
+    schema = validate_pair(target, db_path)
+    actual = brew.installed()
+    for role in ROLES:
+        if version(actual[role]) != version(target[role]) or not actual[role]["pinned"]:
+            raise RuntimeError(f"{role} 安装版本或 Homebrew pin 与计划不符。")
+    verify_cli(schema)
+    check_gui_policy()
 
-  cur_ok=0
-  if is_num "$inst_cli_schema" && is_num "$inst_gui_schema" \
-    && [ "$inst_cli_schema" = "$inst_gui_schema" ] \
-    && is_num "$db" && [ "$inst_cli_schema" -ge "$db" ]; then
-    cur_ok=1
-  fi
 
-  can_upgrade=0
-  if [ "$pair_ok" = 1 ] && [ -n "$latest_cli" ] && [ -n "$latest_gui" ] \
-    && [ "$target_cli" = "$latest_cli" ] && [ "$target_gui" = "$latest_gui" ] \
-    && { [ "${target_cli#v}" != "$inst_cli" ] || [ "${target_gui#v}" != "$inst_gui" ]; } \
-    && { ! is_num "$inst_cli_schema" || [ "$inst_cli_schema" -le "$target_schema" ]; } \
-    && { ! is_num "$inst_gui_schema" || [ "$inst_gui_schema" -le "$target_schema" ]; }; then
-    can_upgrade=1
-  fi
+def confirm_upgrade():
+    try:
+        with open("/dev/tty", "w") as prompt, open("/dev/tty") as answer:
+            print("按以上计划操作？[y/N] ", end="", file=prompt, flush=True)
+            return answer.readline().strip().lower() in ("y", "yes")
+    except OSError:
+        raise RuntimeError("需要在交互终端确认升级。") from None
 
-  if [ -z "$target_schema" ]; then
-    upgrade_reason="无法确定可用共存组合"
-  elif [ "$pair_ok" != 1 ]; then
-    upgrade_reason="库 v$db 高于可用组合 v$target_schema"
-  elif [ "${target_cli#v}" = "$inst_cli" ] && [ "${target_gui#v}" = "$inst_gui" ]; then
-    upgrade_reason="已是最新共存组合"
-  elif [ -n "$latest_gui" ] && [ "$target_gui" != "$latest_gui" ]; then
-    if is_num "$latest_gui_schema" && [ "$latest_gui_schema" -gt "$target_schema" ]; then
-      if { is_num "$inst_cli_schema" && [ "$inst_cli_schema" -lt "$target_schema" ]; } \
-        || { is_num "$inst_gui_schema" && [ "$inst_gui_schema" -lt "$target_schema" ]; }; then
-        upgrade_reason="可升到 $target_cli + $target_gui（v$target_schema），但桌面目标非 brew 最新版；需本地 tap"
-      else
-        upgrade_reason="等待 CLI 支持 v$latest_gui_schema"
-      fi
-    else
-      upgrade_reason="桌面端目标版本 $target_gui 需一次性安装"
-    fi
-  elif [ -n "$latest_cli" ] && [ "$target_cli" != "$latest_cli" ]; then
-    if is_num "$latest_cli_schema" && [ "$latest_cli_schema" -gt "$target_schema" ]; then
-      upgrade_reason="等待桌面端支持 v$latest_cli_schema"
-    else
-      upgrade_reason="brew 无法把 CLI 回退到 $target_cli"
-    fi
-  else
-    upgrade_reason="目标组合无法由 brew 直接安装"
-  fi
-}
 
-print_check() {
-  printf '\n'
-  printf 'cc-switch：数据库 v%s\n' "${db:-?}"
-  printf 'CLI：%s（≤v%s）' "${inst_cli:-?}" "${inst_cli_schema:-?}"
-  if [ -n "$latest_cli" ]; then
-    printf '｜最新 %s（≤v%s）' "$latest_cli" "${latest_cli_schema:-?}"
-  else
-    printf '｜最新：查询失败'
-  fi
-  printf '\n'
-  printf '桌面：%s（v%s）' "${inst_gui:-未安装}" "${inst_gui_schema:-?}"
-  if [ -n "$latest_gui" ]; then
-    printf '｜最新 %s（v%s）' "$latest_gui" "${latest_gui_schema:-?}"
-  else
-    printf '｜最新：查询失败'
-  fi
-  printf '\n'
+def recover(touched, previous, rollback, before, db_path):
+    ensure_idle()
+    floor = database_schema(db_path)
+    if any(previous[r] and previous[r]["schema"] < floor for r in touched):
+        raise RuntimeError("数据库已前向迁移，不能自动恢复旧程序。")
+    for role in reversed(touched):
+        current = brew.installed()[role]
+        if version(current) != version(before[role]):
+            if current:
+                brew.remove(role, current["token"])
+            if before[role]:
+                brew.install(role, rollback[role])
+        if before[role]:
+            current = brew.installed()[role]
+            if not current or version(current) != version(before[role]):
+                raise RuntimeError(f"{role} 原版本恢复失败。")
+            brew.pin(role, current["token"])
+            if not brew.installed()[role]["pinned"]:
+                raise RuntimeError(f"{role} 恢复后锁定失败。")
 
-  _cp=✗; [ "$cli_pinned" = yes ] && _cp=✓
-  _gp=✗; [ "$gui_pinned" = yes ] && _gp=✓
-  if [ "$cli_pinned" = yes ] && [ "$gui_pinned" = yes ]; then
-    printf 'pin：CLI %s｜桌面 %s\n' "$_cp" "$_gp"
-  else
-    printf '%spin：CLI %s｜桌面 %s — 重新运行 --upgrade 或手动 brew pin%s\n' \
-      "$yellow" "$_cp" "$_gp" "$reset"
-  fi
 
-  if [ "$cur_ok" = 1 ]; then
-    printf '%s✓ 共存：当前 %s + %s（v%s）%s\n' \
-      "$green" "$inst_cli" "$inst_gui" "$inst_cli_schema" "$reset"
-  else
-    printf '%s✗ 共存：当前不兼容（CLI ≤v%s / 桌面 v%s；库 v%s）%s\n' \
-      "$red" "${inst_cli_schema:-?}" "${inst_gui_schema:-?}" "${db:-?}" "$reset"
-  fi
+def upgrade(plan, current, db_path, confirm):
+    target = plan["target"]
+    validate_pair(target, db_path)
+    check_gui_policy()
+    changed = [r for r in ROLES if version(current[r]) != version(target[r])]
+    if not changed and all(current[r]["pinned"] for r in ROLES):
+        verify_target(target, db_path)
+        print("已是最新兼容组合，双方均已锁定。")
+        return
+    print("变更：" + "、".join(f"{r} {version(current[r]) or '未安装'} → {version(target[r])}"
+                            for r in changed or ROLES) + "；完成后锁定双方。")
+    if not confirm():
+        print("已取消。")
+        return
+    with operation_lock():
+        ensure_idle()
+        if current != brew.installed():
+            raise RuntimeError("确认后本机安装状态有变，请重新检查。")
+        previous = plan["installed"]
+        rollback_roles = [r for r in changed if current[r]]
+        rollback = brew.stage(previous, rollback_roles) if rollback_roles else {}
+        installs = brew.stage(target, changed) if changed else {}
+        # Staging can take time. Re-check immediately before the first replacement.
+        ensure_idle()
+        validate_pair(target, db_path)
+        check_gui_policy()
+        if current != brew.installed():
+            raise RuntimeError("准备安装材料期间本机状态有变，请重新检查。")
+        if changed:
+            backup = backup_database(db_path)
+            print(f"SQLite 备份（0600）：{backup}", flush=True)
+            instructions = backup.with_suffix(".recovery.txt")
+            with instructions.open("x") as f:
+                print("中断恢复：先退出两端并检查 brew list --versions、brew list --pinned。", file=f)
+                print("只在当前库仍受旧版本支持时，移除不完整的新包，再安装以下已下载的旧包并 pin。", file=f)
+                print("保留用户数据，切勿使用 --zap；恢复数据库需另行确认。", file=f)
+                for role, spec in rollback.items():
+                    flag = "--formula" if role == "cli" else "--cask"
+                    print(shlex.join(["brew", "trust", flag, spec]), file=f)
+                    print(shlex.join(["brew", "install", flag, spec]), file=f)
+                    print(shlex.join(["brew", "pin", flag, spec]), file=f)
+            print(f"中断恢复说明：{instructions}", flush=True)
+        touched = []
+        try:
+            for role in ROLES:
+                record = current[role]
+                if role in changed:
+                    ensure_idle()
+                    touched.append(role)
+                    if record:
+                        brew.remove(role, record["token"])
+                    brew.install(role, installs[role])
+                    record = brew.installed()[role]
+                    if version(record) != version(target[role]):
+                        raise RuntimeError(f"{role} 安装版本与确认目标不同。")
+                if not record["pinned"]:
+                    brew.pin(role, record["token"])
+            verify_target(target, db_path)
+        except (Exception, KeyboardInterrupt) as exc:
+            if touched:
+                try:
+                    recover(touched, previous, rollback, current, db_path)
+                except (Exception, KeyboardInterrupt) as recovery_error:
+                    raise RuntimeError(f"升级失败（{exc}）；自动恢复未完成：{recovery_error}。"
+                                       f"请保持两端关闭，参照 {instructions}") from exc
+                print("已恢复本次替换前的软件版本并重新锁定。", file=sys.stderr)
+            raise
+    print("已验证最新兼容组合、CLI schema 与两端 Homebrew pin。")
 
-  if [ "$pair_ok" = 1 ]; then
-    printf '最高共存：%s + %s（v%s）\n' "$target_cli" "$target_gui" "$target_schema"
-  elif is_num "$target_schema"; then
-    printf '%s最高共存：无（组合 v%s 低于库 v%s）%s\n' \
-      "$yellow" "$target_schema" "$db" "$reset"
-  else
-    printf '最高共存：无法确定\n'
-  fi
 
-  if [ "$can_upgrade" = 1 ]; then
-    printf '%s升级：可升到 %s + %s（v%s）— 运行 ccswitch-update-check --upgrade%s\n' \
-      "$yellow" "$target_cli" "$target_gui" "$target_schema" "$reset"
-  else
-    printf '升级：暂无（%s）\n' "$upgrade_reason"
-  fi
-}
+def main():
+    parser = argparse.ArgumentParser(description="检查 CC Switch 兼容配对，有更新时询问是否升级。")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check", action="store_true", help="仅检查，不询问升级")
+    modes.add_argument("--upgrade", action="store_true", help="和无参数运行相同（兼容旧用法）")
+    args = parser.parse_args()
+    db_path = Path(os.environ.get("CC_SWITCH_CONFIG_DIR") or Path.home() / ".cc-switch") / "cc-switch.db"
+    gui_paths = Path.home() / "Library/Application Support/com.ccswitch.desktop/app_paths.json"
+    override = json.loads(gui_paths.read_text()).get("app_config_dir_override") if gui_paths.exists() else None
+    gui_directory = Path(override).expanduser() if override else Path.home() / ".cc-switch"
+    if db_path.parent.resolve() != gui_directory.resolve():
+        raise RuntimeError("CLI 和桌面端的数据目录不同，无法验证共享数据库。")
+    current = brew.installed()
+    schema = database_schema(db_path)
+    for role, record in current.items():
+        print(f"{role}：{version(record) or '未安装'}｜Homebrew pin："
+              f"{'是' if record and record['pinned'] else '否'}")
+    print(f"数据库 schema：v{schema}", flush=True)
+    check_gui_policy()
+    print("桌面后台自动下载：关闭")
+    plan = discover(schema, version(current["cli"]) or "", version(current["gui"]) or "")
+    if current["cli"]:
+        verify_cli(plan["installed"]["cli"]["schema"])
+    for role in ROLES:
+        installed = plan["installed"][role]
+        latest = plan["latest_" + role]
+        if not latest:
+            raise RuntimeError(f"无法查询 {role} 的稳定发布版本。")
+        print(f"{role}：当前 schema {installed['schema'] if installed else '—'}｜"
+              f"最新稳定版 {latest['version']}（schema {latest['schema']}）")
+    target = plan["target"]
+    validate_pair(target, db_path)
+    print(f"最新兼容组合：CLI {version(target['cli'])} + 桌面 {version(target['gui'])}"
+          f"（schema {target['schema']}）")
+    if not args.check:
+        upgrade(plan, current, db_path, confirm_upgrade)
+    elif (plan["installed"]["schema"] is None or plan["installed"]["schema"] < schema
+          or not all(record and record["pinned"] for record in current.values())):
+        raise RuntimeError("本机配对或锁定状态需要修复，请运行 ccswitch-update-check。")
 
-repin() {
-  brew pin cc-switch-cli >/dev/null 2>&1 || true
-  _tok=$(gui_cask_token)
-  [ -n "$_tok" ] && brew pin --cask "$_tok" >/dev/null 2>&1 || true
-}
 
-schema_split_warning() {
-  printf '%s两边 schema 不一致（CLI ≤v%s / 桌面 v%s）；恢复一致前不要运行 cc-switch 命令或打开桌面端，否则库会迁移到较高 schema，低版本将无法打开。%s\n' \
-    "$red" "${inst_cli_schema:-?}" "${inst_gui_schema:-?}" "$reset"
-}
+def interrupted(signum, frame):
+    raise KeyboardInterrupt
 
-partial_failure() {
-  local_state
-  printf '%s升级未完成：CLI %s（≤v%s） / 桌面 %s（v%s）%s\n' \
-    "$red" "${inst_cli:-?}" "${inst_cli_schema:-?}" "${inst_gui:-未安装}" "${inst_gui_schema:-?}" "$reset"
-  if [ "$inst_cli_schema" != "$inst_gui_schema" ]; then
-    schema_split_warning
-  fi
-  printf '%s数据库备份：%s；修复后重跑 ccswitch-update-check --upgrade。%s\n' \
-    "$yellow" "${_backup:-?}" "$reset"
-}
 
-upgrade() {
-  if [ "$can_upgrade" != 1 ]; then
-    print_check
-    printf '%s不能升级：%s%s\n' "$yellow" "$upgrade_reason" "$reset"
-    [ "$upgrade_reason" = "已是最新共存组合" ] && return 0
-    return 1
-  fi
-
-  if pgrep -f "CC Switch.app" >/dev/null 2>&1; then
-    printf '%s请先退出 CC Switch%s\n' "$red" "$reset"
-    return 1
-  fi
-  _tok=$(gui_cask_token)
-  _gui_missing=0
-  if [ -z "$_tok" ]; then
-    if [ -d "$GUI_APP" ]; then
-      printf '%s桌面端存在但不是 brew 管理，拒绝覆盖；请手动处理%s\n' "$red" "$reset"
-      return 1
-    fi
-    if [ -n "$target_gui" ] && [ "$target_gui" = "$latest_gui" ]; then
-      _gui_missing=1
-    else
-      printf '%s桌面端未安装，且目标 %s 不是 brew 最新版；请手动安装%s\n' \
-        "$red" "$target_gui" "$reset"
-      return 1
-    fi
-  fi
-
-  printf '\n即将一起升级：\n'
-  printf '  cc-switch-cli  %s -> %s\n' "$inst_cli" "${target_cli#v}"
-  printf '  cc-switch      %s -> %s\n' "${inst_gui:-未安装}" "${target_gui#v}"
-  printf '  数据库 v%s，目标共存 schema v%s\n' "$db" "$target_schema"
-  printf '继续？[y/N] '
-  _ans=
-  if [ -r /dev/tty ]; then
-    IFS= read -r _ans </dev/tty || true
-  else
-    printf '\n需要交互终端\n'
-    return 1
-  fi
-  case "$_ans" in
-    y|Y|yes|YES) ;;
-    *) printf '已取消\n'; return 0 ;;
-  esac
-
-  mkdir -p "$CCS_HOME/backups" 2>/dev/null
-  _backup="$CCS_HOME/backups/db_backup_pre-pair-upgrade-$(date +%Y%m%d-%H%M%S).db"
-  if ! sqlite3 "$CCS_DB" ".backup '$_backup'" 2>/dev/null; then
-    printf '%s数据库备份失败；中止升级%s\n' "$red" "$reset"
-    return 1
-  fi
-  printf '数据库备份：%s\n' "$_backup"
-  want_cli=${target_cli#v}
-  want_gui=${target_gui#v}
-
-  trap repin EXIT
-  brew unpin cc-switch-cli >/dev/null 2>&1 || true
-  brew unpin --cask "$_tok" >/dev/null 2>&1 || true
-  brew update --quiet >/dev/null 2>&1 || true
-
-  if ! brew upgrade cc-switch-cli; then
-    printf '%sCLI 升级失败；已重新 pin 当前版本%s\n' "$red" "$reset"
-    return 1
-  fi
-
-  if [ "$_gui_missing" = 1 ]; then
-    if ! brew install --cask cc-switch; then
-      partial_failure
-      return 1
-    fi
-    brew untap ghot/pins >/dev/null 2>&1 || true
-  else
-    case "$_tok" in
-      *@*)
-        if ! brew uninstall --cask "$_tok"; then
-          partial_failure
-          return 1
-        fi
-        if ! brew install --cask cc-switch; then
-          partial_failure
-          return 1
-        fi
-        brew untap ghot/pins >/dev/null 2>&1 || true
-        ;;
-      *)
-        if ! brew upgrade --cask cc-switch --greedy; then
-          partial_failure
-          return 1
-        fi
-        ;;
-    esac
-  fi
-
-  repin
-  trap - EXIT
-  collect
-  if [ "$inst_cli" != "$want_cli" ] || [ "$inst_gui" != "$want_gui" ]; then
-    printf '%s警告：Homebrew 尚未同步目标版本（当前 %s + %s，目标 %s + %s）%s\n' \
-      "$red" "${inst_cli:-?}" "${inst_gui:-?}" "$want_cli" "$want_gui" "$reset"
-    if [ "$inst_cli_schema" != "$inst_gui_schema" ]; then
-      schema_split_warning
-    fi
-    printf '%s数据库备份：%s%s\n' "$yellow" "${_backup:-?}" "$reset"
-    print_check
-    return 1
-  fi
-  printf '%s升级完成%s\n' "$green" "$reset"
-  print_check
-}
-
-collect
-if [ "$MODE" = upgrade ]; then
-  upgrade
-  exit $?
-fi
-print_check
-exit 0
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
+        sys.exit(f"ccswitch-update-check: {error}")

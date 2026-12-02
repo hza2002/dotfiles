@@ -17,7 +17,7 @@ usage() {
     '  zsh                      Zsh syntax and startup contract' \
     '  ghostty                  Ghostty configuration' \
     '  chrome-icon                Chrome icon installer and plist checks' \
-    '  tools                    Personal macOS command entry points' \
+    '  tools                    Personal command links and CC Switch transaction tests' \
     '  raycast [extension]      All extensions, or one extension' \
     '' \
     'Component checks cover syntax, whitespace, and links for Stow packages.' \
@@ -373,6 +373,7 @@ check_component() {
   case "$component" in
     cx-cli) run "Codex account CLI" python3 cx-cli/tests/cx_test.py; return ;;
     zsh) run "Zsh startup contract" check_zsh_startup; return ;;
+    tools) run "CC Switch upgrade transaction" python3 tools/tests/ccswitch_pair_test.py ;;
     tmux)
       require tmux
       if [[ "$selector" != copy-mode ]]; then

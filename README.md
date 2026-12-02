@@ -363,12 +363,29 @@ third-party skill updates stay with cc-switch; its maintenance entry is
 `~/.cc-switch/MAINTENANCE.md`, and the tracked `agent-config` skill maintains
 this layer.
 
-The cc-switch CLI and desktop app share `~/.cc-switch/cc-switch.db`, and each
-migrates it forward to its own schema on open, so they coexist only at equal
-schema versions. Both Homebrew packages are pinned together; run
-`ccswitch-update-check` manually for the installed/latest versions and the
-highest coexistable pair, and `ccswitch-update-check --upgrade` to upgrade and
-re-pin both after confirmation.
+On macOS the CC Switch CLI and desktop app share a SQLite database. Each can
+migrate it on open. Keep both Homebrew packages pinned and leave automatic
+downloads disabled in the desktop app. Use these commands for updates:
+
+```sh
+ccswitch-update-check          # check the pair and prompt if an upgrade or pin repair is needed
+ccswitch-update-check --check  # report only, including in scripts
+```
+
+The checker requires Python 3, Homebrew with cask pinning and per-package trust,
+and GitHub CLI access to both upstream release repositories. It selects the
+highest eligible stable CLI and then the highest stable desktop release with
+the same schema. Both must support the database on disk and stay at or above
+the installed versions. A desktop release ahead of the CLI can therefore wait
+while a compatible intermediate release is installed.
+
+After confirmation the updater prefetches checksum-pinned upstream packages
+for replacement and recovery using fixed recipes in a local Homebrew tap.
+It backs up SQLite with its WAL, replaces only the components that changed,
+then verifies the actual versions, CLI schema and both pins. Keep the apps
+closed throughout the transaction. The backup and recovery instructions are
+under `~/.cc-switch/backups/` for the default data directory. Ordinary
+`brew upgrade` leaves the pair pinned; use the paired updater for changes.
 
 ## Validation
 
@@ -389,7 +406,7 @@ when repository-wide validation is explicitly requested.
 | `./check zsh` | Zsh startup contract |
 | `./check ghostty` | Ghostty configuration |
 | `./check chrome-icon` | Chrome icon installer and plist files |
-| `./check tools` | Personal command links and entry points |
+| `./check tools` | Personal command links, entry points, and CC Switch pairing and recovery tests |
 | `./check raycast network-control` | One extension's tests and lint |
 | `./check raycast` | All extensions |
 
