@@ -390,7 +390,8 @@ remain in `~/.ssh/config` and are not owned by this repository.
 
 The `agent-config` package links the unified cross-agent system prompt into
 place. The single source `agent-config/.agents/AGENTS.md` is a regular file;
-`~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and
+`~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.gemini/AGENTS.md` (Antigravity CLI), and
 `~/.pi/agent/AGENTS.md` are Stow link chains that resolve to it, and Kimi Code
 reads `~/.agents/AGENTS.md` natively. Edit the source only — content changes
 propagate to every agent on its next session and need no re-stow.
@@ -404,6 +405,49 @@ Waza rule blocks live in the same file between `<!-- Waza <Name>: start -->` and
 third-party skill updates stay with cc-switch; its maintenance entry is
 `~/.cc-switch/MAINTENANCE.md`, and the tracked `agent-config` skill maintains
 this layer.
+
+### Antigravity CLI
+
+Enable shared third-party skills for **Agy** in CC Switch. Desktop 4.0.33
+deploys them to `~/.gemini/config/skills/`. The separate 5.11.4 CLI has no
+Agy skills target. An additional manifest pointing to the entire shared
+skills directory would bypass the per-skill switches.
+
+Stow installs an adaptive status-line adapter for the upstream agy-powerline renderer.
+Install the pinned renderer once with Node 20+ and npm:
+
+```sh
+npm install --prefix "$HOME/.local/share/agy-renderer" --ignore-scripts --no-audit --no-fund --save-exact agy-powerline@2.1.2
+```
+
+On a new machine, merge the following key into
+`~/.gemini/antigravity-cli/settings.json`, preserving existing keys:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "~/.gemini/antigravity-cli/statusline.sh",
+    "stack_with_default": false,
+    "padding": 0
+  }
+}
+```
+
+When using tmux-agent-sidebar, keep its bridge as the command and pass this
+formatter as its argument. The adapter uses agy-powerline's Classic renderer, Dark Neon theme and default
+quota rows with per-widget Nerd Font glyphs. The shield shows pending approval,
+the reported cycle mode, or the local default policy labeled as such. Narrow
+panes hide Git below 90 columns and switch to percentages below 68. Below
+34 columns, the quota row shows the limiting window. Adjacent widgets use
+the Classic divider. Both rows share one line whenever their rendered widths
+fit. Empty startup snapshots show a loading label until agy supplies the model. Use a Nerd Font or Symbols Nerd Font fallback in
+the terminal to display the glyphs.
+To restore the built-in line, use `/statusline delete` inside agy.
+
+The native DeepSeek Harness kernel used by dsh-TUI reads both the shared
+`~/.agents/AGENTS.md` and `~/.agents/skills/` directly with its default
+discovery settings. No DSH-specific links are needed for those files.
 
 ### Routine maintenance
 

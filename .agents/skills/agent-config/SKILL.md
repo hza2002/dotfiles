@@ -1,7 +1,7 @@
 ---
 name: agent-config
 description: >-
-  Maintains this machine's cross-agent configuration stack: cc-switch providers, authentication and app config; the unified system prompt and Waza rule blocks at ~/.agents/AGENTS.md; the instruction links for Claude Code, Codex, and Pi, plus Kimi Code's native read of the same file; third-party skill updates through cc-switch; third-party agent tools such as MCP servers, plugins, and hooks; self-authored skills tracked in this repository; and the zsh launch abbreviations. Use when asked to switch or repair providers, edit the system prompt or rules, install, update, or remove skills or agent tools, inspect tool state, adjust launch commands, or diagnose agent configuration drift (维护、更新、排查 cc-switch / 供应商切换 / 系统提示词 / rules / skills / agent 工具 / MCP / 启动命令). Not for unrelated dotfiles packages, Claude Code harness internals, or machine bootstrap — use deploy-dotfiles for a new machine.
+  Maintains this machine's cross-agent configuration stack: cc-switch providers, authentication and app config; the unified system prompt and Waza rule blocks at ~/.agents/AGENTS.md; the instruction links for Claude Code, Codex, Antigravity CLI, and Pi, plus Kimi Code's native read of the same file; third-party skill updates through cc-switch; third-party agent tools such as MCP servers, plugins, and hooks; self-authored skills tracked in this repository; and the zsh launch abbreviations. Use when asked to switch or repair providers, edit the system prompt or rules, install, update, or remove skills or agent tools, inspect tool state, adjust launch commands, or diagnose agent configuration drift (维护、更新、排查 cc-switch / 供应商切换 / 系统提示词 / rules / skills / agent 工具 / MCP / 启动命令). Not for unrelated dotfiles packages, Claude Code harness internals, or machine bootstrap — use deploy-dotfiles for a new machine.
 ---
 
 # Agent Config
@@ -21,7 +21,7 @@ a unified-prompt pointer.
 | --- | --- | --- |
 | Providers, auth, live config merges, session history, model catalogs | cc-switch (GUI + CLI, shared database) | `~/.cc-switch/`, `~/.codex/model-catalogs/` |
 | System prompt and Waza rule blocks | `agent-config` Stow package in this repository | `~/dotfiles/agent-config/.agents/AGENTS.md`; the home paths below are links to it |
-| Instruction delivery | Stow link chains from the same package; Kimi Code reads the path natively | `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md` |
+| Instruction delivery | Stow link chains from the same package; Kimi Code reads the path natively | `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/AGENTS.md`, `~/.pi/agent/AGENTS.md` |
 | Third-party skills (Waza, Kami, …) | cc-switch skills feature | `~/.agents/skills/` plus per-app links |
 | Third-party agent tools (MCP servers, plugins, hooks; e.g. LCU) | the tool's own installer and upstream docs; machine state | `~/.claude.json`, `~/.claude/plugins/`, `~/.claude/skills/<tool>`, the tool's own prefix; durable notes in `~/.cc-switch/MAINTENANCE.md` |
 | Self-authored skills | this repository | `~/dotfiles/.agents/skills/`, mirrored in `~/dotfiles/.claude/skills/` |
@@ -61,8 +61,8 @@ never track it in this repository.
 - Versions: `claude --version`, `codex --version`, `pi --version`, and the
   tool's own version command (e.g. `~/.local/share/lcu/current/bin/lcu --version`).
 - Instructions and Prompts: run `./check agent-config live` from the repository
-  root. It checks the four live Stow links, the instruction source against Git
-  HEAD, and the four agents' preset policy via read-only SQLite. Report the
+  root. It checks the five live Stow links, the instruction source against Git
+  HEAD, and the Claude, Codex, Kimi, and Pi preset policy via read-only SQLite. Report the
   affected path or preset count before taking action.
 - Skills and plugins: `cc-switch skills list` (third-party matrix),
   `cc-switch skills scan-unmanaged` (expected: none), `claude plugin list`,
@@ -107,6 +107,13 @@ never track it in this repository.
   repositories, verify current download behavior before trusting an error (see
   Known failure modes); fall back to the GUI, and if that also fails, stop and
   report.
+- **Antigravity CLI** → select the Agy target in CC Switch for shared skills.
+  Use the desktop app if the installed CLI does not list Agy. Keep the global
+  instructions and the status-line renderer in the Stow package. For setup,
+  see README → Antigravity CLI.
+- **DeepSeek Harness TUI** → the native DSH kernel discovers both
+  `~/.agents/AGENTS.md` and `~/.agents/skills/` by default. The existing shared
+  source covers it without enabling a second skill deployment in CC Switch.
 - **Third-party agent tools** (MCP servers, plugins, hooks; e.g. LCU) → inspect
   current state, then install, update, or repair with the tool's own installer
   and current upstream documentation. They are not skills: never put them in
@@ -181,7 +188,7 @@ tracked layout and package links.
   `AGENTS.md`. Disabling an active Pi preset can remove its link.
   See README → Agent Config and MAINTENANCE.md §9.
 - Never hand-edit a linked path (`~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`,
-  `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md`); edit the repository source.
+  `~/.codex/AGENTS.md`, `~/.gemini/AGENTS.md`, `~/.pi/agent/AGENTS.md`); edit the repository source.
 - No provider switching, history migration, backup restores, or paid-API probes
   without an explicit request; end tasks on the provider the user left active;
   mask credentials in output (prefix and length only). `cc-switch provider

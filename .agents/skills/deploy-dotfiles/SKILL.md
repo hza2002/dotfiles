@@ -118,7 +118,7 @@ plugin installation to the user.
 For other modules, check their live links and behavior in the user's shell or
 application, following the README. Verify optional toolchains only when the
 contract includes them. For an instruction-only
-`agent-config` install, verify its four Stow links. Use
+`agent-config` install, verify its five instruction links. Use
 `./check agent-config live` when the device also uses the documented CC Switch
 prompt policy. Record checks blocked by missing prerequisites and the evidence
 still needed. Reserve the full `./check` for an explicit repository-wide

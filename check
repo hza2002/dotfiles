@@ -469,10 +469,11 @@ check_agent_skills() {
     [[ -L "$link" && -e "$link/SKILL.md" ]] || return 1
   done
 
-  # agent-config: one real source file, three relative link chains into it.
+  # agent-config: one real source file, four relative link chains into it.
   [[ -f agent-config/.agents/AGENTS.md && ! -L agent-config/.agents/AGENTS.md ]] || return 1
   [[ -L agent-config/.claude/CLAUDE.md && $(readlink agent-config/.claude/CLAUDE.md) == ../.agents/AGENTS.md ]] || return 1
   [[ -L agent-config/.codex/AGENTS.md && $(readlink agent-config/.codex/AGENTS.md) == ../.agents/AGENTS.md ]] || return 1
+  [[ -L agent-config/.gemini/AGENTS.md && $(readlink agent-config/.gemini/AGENTS.md) == ../.agents/AGENTS.md ]] || return 1
   [[ -L agent-config/.pi/agent/AGENTS.md && $(readlink agent-config/.pi/agent/AGENTS.md) == ../../.agents/AGENTS.md ]] || return 1
 }
 
@@ -570,6 +571,11 @@ check_repository() {
   run "Stow runtime files" check_stow_runtime_files
   check_syntax .
   run "agent skill layout" check_agent_skills
+  if [[ -d "$HOME/.local/share/agy-renderer" ]]; then
+    run "Antigravity status line (fixtures)" sh .agents/skills/agent-config/tests/agy-statusline.sh
+  else
+    printf '%s\n' 'skip - optional Antigravity renderer is not installed'
+  fi
   run "agent instruction drift detection (temporary home)" python3 .agents/skills/agent-config/tests/instructions_test.py
 }
 

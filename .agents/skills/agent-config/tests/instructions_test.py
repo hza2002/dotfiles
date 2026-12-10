@@ -18,6 +18,7 @@ LINKS = (
     ".agents/AGENTS.md",
     ".claude/CLAUDE.md",
     ".codex/AGENTS.md",
+    ".gemini/AGENTS.md",
     ".pi/agent/AGENTS.md",
 )
 
@@ -85,7 +86,7 @@ class InstructionChecks(unittest.TestCase):
         self.assertIn(expected, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
-    def test_accepts_four_stow_links_and_single_inactive_codex_prompt(self):
+    def test_accepts_stow_links_and_single_inactive_codex_prompt(self):
         self.set_prompts([*SAFEGUARDS, ("gemini", 1)])
         for path in LINKS:
             with self.subTest(path=path):

@@ -13,7 +13,13 @@ ROOT = Path(__file__).resolve().parents[4]
 PACKAGE = ROOT / "agent-config"
 SOURCE_ENTRY = "agent-config/.agents/AGENTS.md"
 SOURCE = ROOT / SOURCE_ENTRY
-ENTRIES = (".agents/AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".pi/agent/AGENTS.md")
+ENTRIES = (
+    ".agents/AGENTS.md",
+    ".claude/CLAUDE.md",
+    ".codex/AGENTS.md",
+    ".gemini/AGENTS.md",
+    ".pi/agent/AGENTS.md",
+)
 
 
 def check_links():
@@ -90,5 +96,5 @@ if __name__ == "__main__":
         for message in problems:
             print(message, file=sys.stderr)
         sys.exit(1)
-    print("4 条 Stow 指令链接正常，指令源文件与 HEAD 一致。"
+    print(f"{len(ENTRIES)} 条 Stow 指令链接正常，指令源文件与 HEAD 一致。"
           "Codex 仅有 1 条停用预设，Claude、Kimi 和 Pi 预设为空。")
