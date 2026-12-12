@@ -213,7 +213,7 @@ _paneskin_launch() {
   local app=$1
   shift
   if [[ -t 0 && -t 1 ]] && (( $+commands[paneskin] )); then
-    command paneskin "$app" --theme deepseek -- "$@"
+    command paneskin "$app" -- "$@"
   else
     command "$app" "$@"
   fi
