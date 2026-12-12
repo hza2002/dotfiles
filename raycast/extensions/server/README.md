@@ -29,6 +29,9 @@ are recorded in Raycast LocalStorage, because a window the extension opens
 never reaches the shell history. Hosts that were never used keep their
 `~/.ssh/config` order. Opening a host attaches to its tmux session when the
 remote has tmux, and falls back to a login shell when it does not.
+The remote command puts `~/.local/bin` first on PATH. It uses `xterm-ghostty`
+when the host can resolve that terminfo entry with `infocmp` and keeps
+`xterm-256color` otherwise.
 
 Opening also gives the window a space of its own: the focused space when nothing
 occupies it yet — normally the one the previous session left behind — and
