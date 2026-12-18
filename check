@@ -272,6 +272,32 @@ EOF
     done
   done
 
+  # A direct agent shell may inherit only rustup. A nested shell should
+  # preserve a working PATH, including entries ahead of the Cargo shim.
+  local rust_home="$CHECK_ROOT/zsh-rust"
+  local shim="$rust_home/Library/Application Support/mbx/bin"
+  local base_path="$rust_home/.cargo/bin:/usr/bin:/bin"
+  mkdir -p "$rust_home/.cargo/bin"
+  ln -s /bin/sh "$rust_home/.cargo/bin/cargo"
+  printf '%s\n' '[[ :$PATH: == *":$HOME/.cargo/bin:"* ]] || export PATH="$HOME/.cargo/bin:$PATH"' >"$rust_home/.cargo/env"
+  "${shell_env[@]}" HOME="$rust_home" PATH="$base_path" /bin/zsh -c \
+    '[[ $PATH == "$1" ]]' zsh "$base_path" || return 1
+
+  if [[ $(uname -s) == Darwin ]]; then
+    mkdir -p "$shim"
+    ln -s /bin/sh "$shim/cargo"
+    for mode in -lc -c; do
+      "${shell_env[@]}" HOME="$rust_home" PATH="/usr/bin:/bin" /bin/zsh "$mode" '
+        [[ $(whence -p cargo) == "$1/cargo" && ${path[(Ie)$HOME/.cargo/bin]} != 0 ]] || exit 1
+        export PATH="$HOME/first:$PATH"
+        [[ $(/bin/zsh -c "print -r -- \$PATH") == "$PATH" ]]
+      ' zsh "$shim" || return 1
+    done
+    "${shell_env[@]}" HOME="$rust_home" PATH="$base_path:$shim" /bin/zsh -c \
+      '[[ $(whence -p cargo) == "$1/cargo" && ${path[(i)$1]} == ${path[(I)$1]} ]]' \
+      zsh "$shim" || return 1
+  fi
+
   # Add optional CLI tools in stages. Each fresh shell sees only this bin directory.
   local cli_bin="$CHECK_ROOT/zsh-cli-bin"
   mkdir -p "$cli_bin" "$test_home/.config"

@@ -105,6 +105,33 @@ system `/bin/zsh`; installing a second Homebrew Zsh is unnecessary.
 - [`.config/zsh/cc-switch.zsh`](zsh/.config/zsh/cc-switch.zsh) defines the
   provider launch abbreviations.
 
+### Startup order and inheritance
+
+Login and interactive modes are independent. With normal startup enabled,
+Zsh reads the applicable files from left to right.
+
+| Invocation | `.zshenv` | `.zprofile` | `.zshrc` |
+| --- | --- | --- | --- |
+| `zsh -lic '…'` | yes | yes | yes |
+| `zsh -lc '…'` | yes | yes | no |
+| `zsh -ic '…'` | yes | no | yes |
+| `zsh -c '…'` | yes | no | no |
+
+On macOS, `/etc/zprofile` runs `path_helper` after `.zshenv`. Add toolchain
+paths in `.zprofile` so login shells establish the final order. A login shell
+in Ghostty passes its exported environment to children, including a new tmux
+server. An existing server or GUI agent can retain an older PATH. A child
+inherits the environment of its launcher even when it skips the login files.
+
+Prefer inheritance. A direct macOS `zsh -c` can find rustup before mbx, so
+`.zshenv` restores Cargo and the installed shim only for non-login shells
+whose Cargo resolution needs it. Without the shim it leaves PATH alone.
+Interactive shells restore the uv Python path for direct launches and install
+their own fnm directory-change hook because shell functions are local.
+Keep exceptions narrow and verify them with `./check zsh`.
+
+### Interactive setup
+
 The shell initializes Starship when it is installed. Starship
 configuration is owned by its separate package because Yazi consumes it too.
 
@@ -155,8 +182,16 @@ One Zsh package contains the integrations for all of them.
 | --- | --- |
 | Conda | The shell loads the Miniconda hook on first use when the installation under `~/miniconda3` provides the command. An existing Conda function or another executable earlier in PATH takes precedence. Verify activation of a project environment. |
 | Node.js | Use fnm when the device needs per-project version selection. Install the required Node versions and verify selection at shell startup and on directory changes. |
+| Rust | Install rustup and the project toolchain. On macOS, optionally install mbx and run `mbx setup` after reviewing target protection. Verify with `zsh -lc 'whence -a cargo; cargo -V; mbx doctor'` and `zsh -c 'whence -a cargo'`. |
 
-The shell also supports installed Rust/Cargo and uv-managed Python environments.
+Before the first mbx build, add checkouts that run binaries from
+`target/release` to [`target.keep`](https://mr-boxington.jdx.dev/managed-targets#keep-or-evict-specific-checkouts).
+mbx can move the entire target directory and leave a symlink. Keep per-device
+budgets, checkout paths and generated editor settings outside Stow. The login
+profile sources `~/.cargo/env` when available. Without mbx,
+verify only `cargo -V` in a fresh login shell.
+
+The shell also supports uv-managed Python environments.
 Dependencies of a selected module still apply. For example, a Raycast extension
 can build with an existing compatible Node and npm installation.
 

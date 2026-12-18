@@ -1,6 +1,5 @@
-# Loaded once per login shell, after .zshenv and BEFORE .zshrc.
-# PATH and one-time session setup live here so anything launched from this
-# session (tmux server, scripts spawned by GUI apps, ssh, etc.) inherits them.
+# Login toolchains and PATH, after macOS path_helper and before interactive setup.
+# Child processes inherit the result, including agents and new tmux servers.
 
 ########################## 🔽 BREW 🔽 ##########################
 if [[ "$ZSH_OS" == "Darwin" ]]; then
@@ -20,6 +19,9 @@ fi
 path=("$HOME/.local/bin" $path)
 
 [[ -r "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env" # Rust
+if [[ $ZSH_OS == Darwin && -x "$HOME/Library/Application Support/mbx/bin/cargo" ]]; then
+  path=("$HOME/Library/Application Support/mbx/bin" $path)
+fi
 
 if whence -p uv >/dev/null; then
   export UV_PYTHON_BIN_DIR="${UV_PYTHON_BIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin}"

@@ -1,6 +1,6 @@
 ########################## 🔽 ENV 🔽 ###########################
-# EDITOR / ZSH_OS / project *_HOME live in .zshenv (visible to all shells).
-# brew shellenv / PATH live in .zprofile (login-time, inherited by tmux).
+# Interactive behavior, plugins, aliases and completion belong here.
+# Inherit toolchains from .zprofile. Explain direct-launch exceptions inline.
 if GPG_TTY=$(tty 2>/dev/null); then
   export GPG_TTY
 else
