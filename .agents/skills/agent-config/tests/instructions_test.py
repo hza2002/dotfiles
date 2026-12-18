@@ -13,7 +13,6 @@ SKILL = Path(__file__).resolve().parents[1]
 ROOT = SKILL.parents[2]
 SCRIPT = SKILL / "scripts/check-instructions.py"
 SOURCE_ENTRY = "agent-config/.agents/AGENTS.md"
-SAFEGUARDS = [("codex", 0)]
 LINKS = (
     ".agents/AGENTS.md",
     ".claude/CLAUDE.md",
@@ -54,7 +53,7 @@ class InstructionChecks(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db:
             db.execute("CREATE TABLE prompts (app_type TEXT NOT NULL, enabled INTEGER NOT NULL)")
             db.commit()
-        self.set_prompts(SAFEGUARDS)
+        self.set_prompts([])
 
     def git(self, *args):
         subprocess.run(
@@ -86,15 +85,23 @@ class InstructionChecks(unittest.TestCase):
         self.assertIn(expected, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
-    def test_accepts_stow_links_and_single_inactive_codex_prompt(self):
-        self.set_prompts([*SAFEGUARDS, ("gemini", 1)])
+    def test_accepts_stow_links_and_any_codex_prompt_count(self):
         for path in LINKS:
             with self.subTest(path=path):
                 link = self.home / path
                 self.assertTrue(link.is_symlink())
                 self.assertEqual(link.resolve(), self.source.resolve())
-        result = self.run_check()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for rows in (
+            [],
+            [("codex", 0)],
+            [("codex", 1)],
+            [("codex", 0), ("codex", 0)],
+            [("gemini", 1)],
+        ):
+            with self.subTest(rows=rows):
+                self.set_prompts(rows)
+                result = self.run_check()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_rejects_direct_source_link_that_bypasses_stow(self):
         link = self.home / ".codex/AGENTS.md"
@@ -109,14 +116,11 @@ class InstructionChecks(unittest.TestCase):
         link.write_bytes(self.source.read_bytes())
         self.assert_findings("缺失或已被普通文件替换")
 
-    def test_rejects_missing_active_or_extra_prompt_presets(self):
+    def test_rejects_claude_kimi_pi_presets(self):
         for rows, expected in (
-            ([], "Codex 预设 0 条"),
-            ([("codex", 1)], "Codex 预设 1 条，其中停用 0 条"),
-            (SAFEGUARDS * 2, "Codex 预设 2 条，其中停用 2 条"),
-            ([*SAFEGUARDS, ("claude", 0)], "Claude 预设 1 条"),
-            ([*SAFEGUARDS, ("kimi", 0)], "Kimi 预设 1 条"),
-            ([*SAFEGUARDS, ("pi", 0)], "Pi 预设 1 条"),
+            ([("claude", 0)], "Claude 预设 1 条"),
+            ([("kimi", 0)], "Kimi 预设 1 条"),
+            ([("pi", 0)], "Pi 预设 1 条"),
         ):
             with self.subTest(rows=rows):
                 self.set_prompts(rows)

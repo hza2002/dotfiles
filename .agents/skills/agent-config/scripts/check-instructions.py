@@ -73,9 +73,6 @@ def check_prompts():
         """).fetchall()
     state = {app: (count, inactive) for app, count, inactive in rows}
     problems = []
-    count, inactive = state.get("codex", (0, 0))
-    if (count, inactive) != (1, 1):
-        problems.append(f"Codex 预设 {count} 条，其中停用 {inactive} 条；应仅保留 1 条停用预设")
     for app, label in (("claude", "Claude"), ("kimi", "Kimi"), ("pi", "Pi")):
         if app in state:
             problems.append(f"{label} 预设 {state[app][0]} 条；本机策略要求为 0 条")
@@ -97,4 +94,4 @@ if __name__ == "__main__":
             print(message, file=sys.stderr)
         sys.exit(1)
     print(f"{len(ENTRIES)} 条 Stow 指令链接正常，指令源文件与 HEAD 一致。"
-          "Codex 仅有 1 条停用预设，Claude、Kimi 和 Pi 预设为空。")
+          "Claude、Kimi 和 Pi 预设为空。")

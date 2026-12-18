@@ -31,7 +31,6 @@ if [[ "$ZSH_OS" == "Linux" ]]; then
     "$HOME/bin" \
     /usr/local/bin \
     /usr/local/go/bin \
-    "$HOME/.jenv/bin" \
     /snap/bin; do
     [[ -d "$bin_dir" ]] && path+=("$bin_dir")
   done
@@ -40,9 +39,6 @@ if [[ "$ZSH_OS" == "Linux" ]]; then
     [[ -f "$bin_dir/fnm" && -x "$bin_dir/fnm" ]] && path+=("$bin_dir")
   done
   unset bin_dir
-  # cuda
-  [[ -d /usr/local/cuda/bin ]] && path+=(/usr/local/cuda/bin)
-  [[ -d /usr/local/cuda/lib64 ]] && export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/usr/local/cuda/lib64"
 elif [[ "$ZSH_OS" == "Darwin" ]]; then
   export PATH="$PATH:$HOME/Library/Application Support/JetBrains/Toolbox/scripts" # JetBrains Toolbox
 fi
@@ -58,10 +54,6 @@ fi
 
 if [[ -x "$HOME/miniconda3/bin/conda" && -x "$HOME/miniconda3/condabin/conda" ]]; then
   path+=("$HOME/miniconda3/condabin")
-fi
-# Shims select the project JDK without interactive jenv initialization.
-if [[ -d "${JENV_ROOT:-$HOME/.jenv}/shims" ]] && whence -p jenv >/dev/null; then
-  path=("${JENV_ROOT:-$HOME/.jenv}/shims" $path)
 fi
 typeset -U path
 ########################## 🔼 PATH 🔼 ##########################

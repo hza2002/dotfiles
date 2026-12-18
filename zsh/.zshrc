@@ -126,33 +126,6 @@ if (( ! $+functions[_fnm_autoload_hook] )) && whence -p fnm >/dev/null; then
   fi
   unset fnm_env
 fi
-if (( ! $+functions[jenv] && ! $+aliases[jenv] )) && whence -p jenv >/dev/null; then
-  function _init_jenv() {
-    local init_code
-    init_code=$(command jenv init - zsh) || return
-    eval "$init_code" || return
-    functions[_jenv_original]=$functions[jenv]
-    function jenv() {
-      _jenv_original "$@"
-      local exit_code=$?
-      if [[ "${1:-}" == shell ]] && (( exit_code == 0 && $+functions[_jenv_export_hook] )); then
-        _jenv_export_hook
-      fi
-      return $exit_code
-    }
-  }
-  () {
-    local tool
-    local -a triggers=(jenv)
-    for tool in java javac jar javadoc jshell gradle mvn ant; do
-      if (( ! $+functions[$tool] && ! $+aliases[$tool] )) && whence -p "$tool" >/dev/null; then
-        triggers+=("$tool")
-      fi
-    done
-    lazyload "${triggers[@]}" -- _init_jenv
-  }
-fi
-
 if [[ -f "$HOME/miniconda3/bin/conda" && -x "$HOME/miniconda3/bin/conda" ]] &&
    (( ! $+functions[conda] && ! $+aliases[conda] )); then
   # Respect a different Conda installation earlier in PATH.

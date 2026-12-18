@@ -62,8 +62,9 @@ never track it in this repository.
   tool's own version command (e.g. `~/.local/share/lcu/current/bin/lcu --version`).
 - Instructions and Prompts: run `./check agent-config live` from the repository
   root. It checks the five live Stow links, the instruction source against Git
-  HEAD, and the Claude, Codex, Kimi, and Pi preset policy via read-only SQLite. Report the
-  affected path or preset count before taking action.
+  HEAD, and the Claude, Kimi, and Pi preset policy via read-only SQLite; Codex
+  preset counts vary by machine and are not enforced. Report the affected path
+  or preset count before taking action.
 - Skills and plugins: `cc-switch skills list` (third-party matrix),
   `cc-switch skills scan-unmanaged` (expected: none), `claude plugin list`,
   `claude mcp list`, `codex mcp list`, `~/.codex/hooks.json` when present,
@@ -180,13 +181,14 @@ tracked layout and package links.
 
 ## Red lines
 
-- Leave Prompts alone for Claude, Codex, Kimi, and Pi. Keep one inactive Codex
-  preset and zero presets for the other three. Desktop v4.0.33 attempts
-  startup import when the entire shared `prompts` table is empty. The inactive
-  row prevents that import. Enabling a preset can write through a Stow link
-  into the repository. Pi's active state is inferred from its native
-  `AGENTS.md`. Disabling an active Pi preset can remove its link.
-  See README → Agent Config and MAINTENANCE.md §9.
+- Leave Prompts alone for Claude, Codex, Kimi, and Pi. Keep zero presets for
+  Claude, Kimi, and Pi; Codex preset counts vary by machine and are not
+  enforced by the live check. Desktop v4.0.33 attempts startup import when the
+  entire shared `prompts` table is empty; where a machine uses that safeguard,
+  keep one inactive Codex preset to prevent the import. Enabling a preset can
+  write through a Stow link into the repository. Pi's active state is inferred
+  from its native `AGENTS.md`. Disabling an active Pi preset can remove its
+  link. See README → Agent Config and MAINTENANCE.md §9.
 - Never hand-edit a linked path (`~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`,
   `~/.codex/AGENTS.md`, `~/.gemini/AGENTS.md`, `~/.pi/agent/AGENTS.md`); edit the repository source.
 - No provider switching, history migration, backup restores, or paid-API probes
@@ -202,10 +204,10 @@ tracked layout and package links.
 
 ## Known failure modes (verify before relying on them)
 
-- If the safeguard is missing, a preset is active, or extra rows appear, report
-  the counts and link status. Leave Prompts untouched. Any repair requires a
-  separate approved change with the current CLI and desktop behavior verified
-  first. Use one writer and back up the database before the approved repair.
+- If an active preset for Claude, Kimi, or Pi appears, report the counts and
+  link status. Leave Prompts untouched. Any repair requires a separate approved
+  change with the current CLI and desktop behavior verified first. Use one
+  writer and back up the database before the approved repair.
 - If the links are intact and the source differs from HEAD, inspect the working
   tree and staged diffs. A deliberate edit also triggers this finding. Confirm
   ownership of the changes before committing or restoring the source.

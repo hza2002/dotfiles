@@ -153,7 +153,6 @@ One Zsh package contains the integrations for all of them.
 
 | Integration | What to install and verify when selected |
 | --- | --- |
-| Java | Install the project JDKs. Choose jenv for per-project version selection and Gradle, Maven, or Ant individually when needed. With jenv, verify the selected JDK in a fresh login shell in the project directory. |
 | Conda | The shell loads the Miniconda hook on first use when the installation under `~/miniconda3` provides the command. An existing Conda function or another executable earlier in PATH takes precedence. Verify activation of a project environment. |
 | Node.js | Use fnm when the device needs per-project version selection. Install the required Node versions and verify selection at shell startup and on directory changes. |
 
@@ -211,11 +210,11 @@ signing key are machine state and must not be stored in this repository.
 
 ## tmux
 
-The tmux package targets tmux 3.4 or newer. Runtime gates keep one configuration
-working across that range: 3.5 adds `extended-keys-format csi-u`, and 3.7
-switches to `message-format` with styled prompt labels and hints. Older versions
-fall back to the plain prompts instead of failing the load, and the copy-mode
-tests branch on the formats the running tmux reports. [`tmux.conf`](tmux/.config/tmux/tmux.conf)
+The tmux package targets tmux 3.8 or newer. Runtime gates retain fallbacks for
+older versions: 3.5 adds `extended-keys-format csi-u`, and 3.7 switches to
+`message-format` with styled prompt labels and hints. The sidebar plugin
+requires tmux 3.7 or newer, and the copy-mode margin bindings assume the tmux
+3.8 scroll semantics. [`tmux.conf`](tmux/.config/tmux/tmux.conf)
 is an ordered entrypoint; the files in [`conf`](tmux/.config/tmux/conf) own
 options, bindings, theme inputs, plugins, and final UI overrides. Ordinary
 reloads skip plugin initialization, so restart tmux after changing theme inputs
@@ -245,7 +244,7 @@ clients must permit OSC 52 writes.
 
 ## Yazi
 
-The Yazi package targets Yazi 26.5.6 or newer on macOS and Linux. The five
+The Yazi package targets Yazi 26.8.15 or newer on macOS and Linux. The five
 tracked files under [`yazi/.config/yazi`](yazi/.config/yazi) are configuration
 source; plugins and flavors are generated runtime data and must not be stored in
 the repository.
@@ -459,11 +458,12 @@ discovery settings. No DSH-specific links are needed for those files.
 | Verify the installed instruction links and prompt policy | Run `./check agent-config live` from the installed checkout after linking, upgrading CC Switch, or making changes that affect instructions. |
 
 Normal agent use requires no GUI session. Leave **Prompts** alone for Claude,
-Codex, Kimi, and Pi. Keep only the inactive Codex preset. Desktop 4.0.33
-attempts to import existing instruction files at startup when the entire
-prompt table is empty. That one row prevents the import. Enabling a preset
-can write through a Stow link to the tracked file. Disabling the last active
-preset can clear the file or remove the link.
+Codex, Kimi, and Pi. Desktop 4.0.33 attempts to import existing instruction
+files at startup when the entire prompt table is empty; where a machine uses
+that safeguard, keep the inactive Codex preset that prevents the import. Codex
+preset counts vary by machine, so the live check does not enforce them.
+Enabling a preset can write through a Stow link to the tracked file. Disabling
+the last active preset can clear the file or remove the link.
 [Startup import](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/lib.rs#L1183-L1210) ·
 [Prompt handling](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/prompt.rs#L87-L120) ·
 [Pi writes and deletes](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/pi_prompt_files.rs#L34-L75) ·

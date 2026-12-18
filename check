@@ -340,22 +340,17 @@ EOF
   # other host package directories out of the toolchain checks.
   local fixture_home="$CHECK_ROOT/zsh-toolchains"
   mkdir -p "$fixture_home/.local/bin" "$fixture_home/.oh-my-zsh" \
-    "$fixture_home/.jenv/shims" "$fixture_home/miniconda3/bin"
+    "$fixture_home/miniconda3/bin"
   cp "$test_home/.oh-my-zsh/oh-my-zsh.sh" "$fixture_home/.oh-my-zsh/oh-my-zsh.sh"
   ln -s /usr/bin/tty "$fixture_home/.local/bin/tty"
-  for tool in java gradle conda; do
-    printf '#!/bin/sh\nprintf "%%s\\n" %s\n' "system-$tool" >"$fixture_home/.local/bin/$tool"
-    chmod +x "$fixture_home/.local/bin/$tool"
-  done
-  cp "$fixture_home/.local/bin/java" "$fixture_home/.jenv/shims/java"
-  printf '#!/bin/sh\nexit 0\n' >"$fixture_home/.local/bin/jenv"
+  printf '#!/bin/sh\nprintf "%%s\\n" system-conda\n' >"$fixture_home/.local/bin/conda"
+  chmod +x "$fixture_home/.local/bin/conda"
   printf '#!/bin/sh\nexit 0\n' >"$fixture_home/miniconda3/bin/conda"
 
-  for profile in base java conda other-conda; do
-    chmod -x "$fixture_home/.local/bin/jenv" "$fixture_home/miniconda3/bin/conda"
+  for profile in base conda other-conda; do
+    chmod -x "$fixture_home/miniconda3/bin/conda"
     chmod +x "$fixture_home/.local/bin/conda"
     case "$profile" in
-      java) chmod +x "$fixture_home/.local/bin/jenv" ;;
       conda|other-conda)
         chmod +x "$fixture_home/miniconda3/bin/conda"
         if [[ "$profile" == conda ]]; then
@@ -366,21 +361,7 @@ EOF
     if ! "${shell_env[@]}" HOME="$fixture_home" ZSH_OS=fixture PATH="$fixture_home/.local/bin" \
       /bin/zsh -fic '
         source "$ZDOTDIR/.zprofile"
-        if [[ "$1" == java ]]; then
-          [[ "${commands[java]}" == "$HOME/.jenv/shims/java" ]] || exit 1
-        else
-          (( ! ${path[(Ie)$HOME/.jenv/shims]} )) || exit 1
-          [[ "$(java)" == system-java ]] || exit 1
-        fi
         source "$ZDOTDIR/.zshrc"
-        if [[ "$1" == java ]]; then
-          (( ${lazyloaded_commands[(Ie)jenv]} && ${lazyloaded_commands[(Ie)java]}
-            && ${lazyloaded_commands[(Ie)gradle]} && ! ${lazyloaded_commands[(Ie)ant]} )) || exit 1
-        else
-          (( ! ${lazyloaded_commands[(Ie)jenv]} && ! ${lazyloaded_commands[(Ie)java]}
-            && ! ${lazyloaded_commands[(Ie)gradle]} )) || exit 1
-          [[ "$(java)" == system-java ]] || exit 1
-        fi
         if [[ "$1" == conda ]]; then
           (( ${lazyloaded_commands[(Ie)conda]} )) || exit 1
         else

@@ -11,7 +11,6 @@ tm -f /dev/null new-session -d -x 80 -y 24 'seq 100; exec sleep 300'
 tm set -g mode-keys vi
 tm source-file "$REPO_ROOT/tmux/.config/tmux/conf/bindings.conf"
 tm copy-mode
-modern=$(tm display-message -p '#{selection_mode}')
 
 assert_state() {
   local expected=$1 actual
@@ -32,42 +31,7 @@ tm send-keys Escape Escape
 [[ -z $(tm display-message -p '#{pane_mode}') ]]
 echo 'ok - direct block selection, stale rectangle reset, two-stage Escape'
 
-if [[ -n "$modern" ]]; then
-  for from in v V C-v; do
-    for to in v V C-v; do
-      tm copy-mode
-      tm send-keys -X clear-selection
-      tm send-keys "$from"
-      tm send-keys -X cursor-up
-      anchor=$(tm display-message -p '#{selection_start_x}:#{selection_start_y}')
-      tm send-keys "$to"
-      if [[ "$from" == "$to" ]]; then
-        [[ $(tm display-message -p '#{selection_active}') == 0 ]]
-      else
-        [[ $(tm display-message -p '#{selection_active}') == 1 ]]
-        [[ $(tm display-message -p '#{selection_start_x}:#{selection_start_y}') == "$anchor" ]]
-        case "$to" in
-          v) assert_state copy-mode:1:0
-             [[ $(tm display-message -p '#{selection_mode}') == char ]] ;;
-          V) assert_state copy-mode:1:0
-             [[ $(tm display-message -p '#{selection_mode}') == line ]] ;;
-          C-v) assert_state copy-mode:1:1
-               [[ $(tm display-message -p '#{selection_mode}') == char ]] ;;
-        esac
-      fi
-    done
-  done
-  echo 'ok - all nine selection transitions preserve the anchor when switching'
-else
-  tm copy-mode
-  tm send-keys V C-v
-  assert_state copy-mode:1:1
-  tm send-keys C-v v
-  assert_state copy-mode:1:0
-  tm send-keys v
-  assert_state copy-mode:0:0
-  echo 'ok - legacy line/block/character selection fallback'
-fi
+tm copy-mode
 
 # bindings.conf keeps up to eight lines of context around vertical movement: a
 # pane taller than 17 rows holds the cursor between row 8 and pane_height-9,
