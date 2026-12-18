@@ -12,6 +12,8 @@ export const DEFAULT_TMUX_SESSION = "main";
 
 export interface HostsResult {
   hosts: Host[];
+  failures: { alias: string; reason: string }[];
+  pending: string[];
   overlayError?: string;
 }
 
@@ -34,6 +36,7 @@ function connectionKey(
     target.user,
     target.hostname,
     target.port,
+    options.get("hostkeyalias")?.[0],
     tmuxSession,
     ...routingDirectives,
     usesAlias ? alias : undefined,
@@ -116,39 +119,76 @@ export function buildHosts(
   );
 }
 
-async function resolveTargets(
-  aliases: string[],
-): Promise<Map<string, ResolvedSshHost>> {
-  const resolved: [string, ResolvedSshHost][] = [];
-  await Promise.all(
-    aliases.map(async (alias) => {
-      try {
-        resolved.push([alias, await resolveSshTarget(alias)]);
-      } catch (error) {
-        console.error(`Failed to resolve ${alias}:`, error);
-      }
-    }),
+export async function resolveEntries(
+  entries: SshHostEntry[],
+  overlay: Overlay,
+  stored: Map<string, number>,
+  history: HistoryEntry[],
+  progress?: (result: HostsResult) => void,
+  resolve = resolveSshTarget,
+): Promise<HostsResult> {
+  const visible = entries.filter(
+    ({ alias }) => !overlay.exclude.includes(alias),
   );
-  return new Map(resolved);
+  const pending = new Set(visible.map((entry) => entry.alias));
+  const failures: HostsResult["failures"] = [];
+  const resolved = new Map<string, ResolvedSshHost>();
+  const snapshot = (): HostsResult => ({
+    hosts: buildHosts(visible, resolved, stored, overlay, history),
+    pending: [...pending],
+    failures: [...failures],
+  });
+  // Batch fast aliases and show the rest while Match exec probes finish.
+  let previous = -1;
+  const timer =
+    progress &&
+    setInterval(() => {
+      if (previous === pending.size) return;
+      previous = pending.size;
+      progress(snapshot());
+    }, 100);
+  try {
+    await Promise.all(
+      visible.map(async ({ alias }) => {
+        try {
+          resolved.set(alias, await resolve(alias));
+        } catch (error) {
+          const reason =
+            error instanceof Error && "killed" in error && error.killed
+              ? "SSH configuration timed out"
+              : error instanceof Error &&
+                  "stderr" in error &&
+                  typeof error.stderr === "string" &&
+                  error.stderr.trim()
+                ? error.stderr.trim().split("\n")[0]
+                : "Invalid SSH configuration";
+          failures.push({ alias, reason });
+        } finally {
+          pending.delete(alias);
+        }
+      }),
+    );
+  } finally {
+    if (timer) clearInterval(timer);
+  }
+  return snapshot();
 }
 
 export async function loadHosts(
   storedConnected: Map<string, number> = new Map(),
+  progress?: (result: HostsResult) => void,
 ): Promise<HostsResult> {
-  const [entries, overlayResult] = await Promise.all([
+  const [entries, overlayResult, history] = await Promise.all([
     loadSshHosts(),
     loadOverlay(),
+    readHistory(),
   ]);
-  const resolved = await resolveTargets(entries.map((entry) => entry.alias));
-
-  const hosts = buildHosts(
+  const result = await resolveEntries(
     entries,
-    resolved,
-    storedConnected,
     overlayResult.overlay,
-    await readHistory(),
+    storedConnected,
+    history,
+    progress,
   );
-  return overlayResult.error === undefined
-    ? { hosts }
-    : { hosts, overlayError: overlayResult.error };
+  return { ...result, overlayError: overlayResult.error };
 }

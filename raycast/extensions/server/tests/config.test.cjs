@@ -12,10 +12,10 @@ test("an empty overlay configures nothing", async () => {
 test("overlay lists are trimmed and validated", async () => {
   const { OverlayError, parseOverlay } = await import("../src/config.ts");
   assert.deepEqual(
-    parseOverlay({ include: [" github "], exclude: ["lwsl", ""] }),
-    { include: ["github"], exclude: ["lwsl"], hosts: {} },
+    parseOverlay({ include: [" github "], exclude: ["labbox", ""] }),
+    { include: ["github"], exclude: ["labbox"], hosts: {} },
   );
-  assert.throws(() => parseOverlay({ exclude: "lwsl" }), OverlayError);
+  assert.throws(() => parseOverlay({ exclude: "labbox" }), OverlayError);
   assert.throws(() => parseOverlay({ include: [1] }), OverlayError);
   assert.throws(() => parseOverlay({ hosts: [] }), OverlayError);
 });
@@ -24,9 +24,9 @@ test("host overrides keep only the fields they provide", async () => {
   const { OverlayError, parseOverlay } = await import("../src/config.ts");
   assert.deepEqual(
     parseOverlay({
-      hosts: { oracle: { title: "Oracle Cloud" }, lwsl: { tmuxSession: "wsl" } },
+      hosts: { oracle: { title: "Oracle Cloud" }, labbox: { tmuxSession: "wsl" } },
     }).hosts,
-    { oracle: { title: "Oracle Cloud" }, lwsl: { tmuxSession: "wsl" } },
+    { oracle: { title: "Oracle Cloud" }, labbox: { tmuxSession: "wsl" } },
   );
   assert.throws(() => parseOverlay({ hosts: { oracle: { title: "" } } }), OverlayError);
   assert.throws(() => parseOverlay({ hosts: { oracle: "Oracle" } }), OverlayError);

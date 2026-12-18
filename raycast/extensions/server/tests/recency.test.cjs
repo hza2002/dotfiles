@@ -14,8 +14,8 @@ test("extended history entries carry their timestamps", async () => {
 
 test("history without timestamps contributes nothing", async () => {
   const { parseHistory } = await import("../src/recency.ts");
-  assert.deepEqual(parseHistory("ssh oracle\n: 1700000000:0;ssh lwsl\n"), [
-    { at: 1700000000000, command: "ssh lwsl" },
+  assert.deepEqual(parseHistory("ssh oracle\n: 1700000000:0;ssh labbox\n"), [
+    { at: 1700000000000, command: "ssh labbox" },
   ]);
 });
 
@@ -24,11 +24,11 @@ test("the first positional argument is the connection target", async () => {
   const commands = [
     ["ssh oracle", "oracle"],
     ["ssh -v oracle", "oracle"],
-    ["ssh -p 2222 bill@host.example.com", "host.example.com"],
+    ["ssh -p 2222 dev@host.example.com", "host.example.com"],
     ["ssh -oProxyCommand=nc%h%p oracle", "oracle"],
     [
-      "ssh -i ~/.ssh/oracle -o IdentitiesOnly=yes ubuntu@137.131.23.121",
-      "137.131.23.121",
+      "ssh -i ~/.ssh/oracle -o IdentitiesOnly=yes ubuntu@203.0.113.42",
+      "203.0.113.42",
     ],
     ["ssh -- oracle true", "oracle"],
     ["ssh oracle 'exec tmux new-session -A -s main'", "oracle"],
@@ -46,8 +46,8 @@ test("the first positional argument is the connection target", async () => {
 test("commands that are not remote sessions have no target", async () => {
   const { sshTargetOf } = await import("../src/recency.ts");
   const commands = [
-    "ssh-keygen -R api.nand.fun",
-    "ssh-copy-id -i key.pub bill@192.0.2.10",
+    "ssh-keygen -R api.example.org",
+    "ssh-copy-id -i key.pub dev@192.0.2.10",
     "ssh-add --apple-use-keychain ~/.ssh/id_ed25519",
     "scp report.pdf oracle:/tmp",
     "ssh",
@@ -64,14 +64,14 @@ test("the newest matching entry wins and hostnames match their alias", async () 
   const entries = [
     { at: 1000, command: "ssh oracle" },
     { at: 5000, command: "ssh -v oracle" },
-    { at: 3000, command: "ssh oracle.nand.fun" },
+    { at: 3000, command: "ssh oracle.example.org" },
     { at: 9000, command: "ssh retired-host" },
   ];
 
   assert.deepEqual(
     [
       ...lastConnectedFromHistory(entries, [
-        { alias: "oracle", hostname: "oracle.nand.fun" },
+        { alias: "oracle", hostname: "oracle.example.org" },
       ]),
     ],
     [["oracle", 5000]],

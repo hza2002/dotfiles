@@ -6,7 +6,7 @@
     "bring hidden ones back, rename them, or pick a tmux session.",
     "A missing file, an empty file, or a broken one is ignored."
   ],
-  "exclude": ["137.131.23.121"],
+  "exclude": ["203.0.113.42"],
   "include": ["github"],
   "hosts": {
     "oracle": {

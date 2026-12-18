@@ -1,11 +1,12 @@
 import {
   usableAddresses,
+  addressCacheKey,
   usableGeo,
   type AddressRecord,
   type GeoRecord,
 } from "./cache.ts";
 import { isPrivateAddress, lookupGeo } from "./geo.ts";
-import { isLiteralAddress, resolvePublicAddresses } from "./probe.ts";
+import { isLiteralAddress, isLocalName, resolveAddresses } from "./probe.ts";
 import {
   ADDRESS_CACHE_KEY,
   GEO_CACHE_KEY,
@@ -14,10 +15,13 @@ import {
 } from "./store.ts";
 import type { GeoInfo, Host, HostInfo } from "./types.ts";
 
-function literalAddresses(host: Host): string[] | undefined {
-  return isLiteralAddress(host.target.hostname)
-    ? [host.target.hostname]
-    : undefined;
+function cachedAddresses(host: Host, cache: Record<string, AddressRecord>) {
+  const { hostname } = host.target;
+  if (isLiteralAddress(hostname)) return [hostname];
+  if (isLocalName(hostname)) return undefined;
+  return usableAddresses(
+    cache[addressCacheKey(hostname, host.sshOptions.get("addressfamily")?.[0])],
+  );
 }
 
 function buildInfo(addresses: string[], geo: GeoInfo | undefined): HostInfo {
@@ -42,8 +46,7 @@ export async function readCachedInfo(
   const infos = new Map<string, HostInfo>();
 
   for (const host of hosts) {
-    const known =
-      literalAddresses(host) ?? usableAddresses(addresses[host.alias]);
+    const known = cachedAddresses(host, addresses);
     if (known === undefined) continue;
     infos.set(host.alias, buildInfo(known, usableGeo(geo[known[0]])));
   }
@@ -59,23 +62,31 @@ export async function refreshInfo(
   const [addresses, geo] = await readCaches();
   const infos = new Map<string, HostInfo>();
 
+  const newAddresses: Record<string, AddressRecord> = {};
+  const newGeo: Record<string, GeoRecord> = {};
   await Promise.all(
     hosts.map(async (host) => {
-      let known =
-        literalAddresses(host) ?? usableAddresses(addresses[host.alias]);
+      let known = cachedAddresses(host, addresses);
       if (known === undefined || force) {
-        const resolved = await resolvePublicAddresses(
-          host.target.hostname,
+        const { hostname } = host.target;
+        const resolved = await resolveAddresses(
+          hostname,
+          host.sshOptions.get("addressfamily")?.[0],
         ).catch((error: unknown) => {
           console.error(`Failed to resolve ${host.alias}:`, error);
           return undefined;
         });
-        if (resolved !== undefined) {
-          addresses[host.alias] = { addresses: resolved, at: Date.now() };
+        if (resolved && !isLiteralAddress(hostname) && !isLocalName(hostname)) {
+          newAddresses[
+            addressCacheKey(hostname, host.sshOptions.get("addressfamily")?.[0])
+          ] = { addresses: resolved, at: Date.now() };
         }
-        known = resolved ?? known;
+        known = resolved;
       }
-      if (known === undefined) return;
+      if (!known?.length || isLocalName(host.target.hostname)) {
+        infos.set(host.alias, buildInfo(known ?? [], undefined));
+        return;
+      }
 
       const address = known[0];
       const isPrivate = isPrivateAddress(address);
@@ -86,7 +97,7 @@ export async function refreshInfo(
           return undefined;
         });
         if (looked !== undefined) {
-          geo[address] = { ...looked, at: Date.now() };
+          newGeo[address] = { ...looked, at: Date.now() };
           location = looked;
         }
       }
@@ -96,8 +107,8 @@ export async function refreshInfo(
   );
 
   await Promise.all([
-    writeCache(ADDRESS_CACHE_KEY, addresses),
-    writeCache(GEO_CACHE_KEY, geo),
+    writeCache(ADDRESS_CACHE_KEY, newAddresses),
+    writeCache(GEO_CACHE_KEY, newGeo),
   ]);
 
   return infos;

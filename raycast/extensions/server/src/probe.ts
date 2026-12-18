@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
 import type { SshTarget } from "./types.ts";
@@ -7,7 +10,7 @@ const execFileAsync = promisify(execFile);
 const PUBLIC_DNS_URL = "https://cloudflare-dns.com/dns-query";
 const PUBLIC_DNS_TIMEOUT_MS = 4_000;
 const SSH_CONFIG_TIMEOUT_MS = 4_000;
-const SSH_CHECK_TIMEOUT_MS = 5_000;
+const SSH_CHECK_TIMEOUT_MS = 15_000;
 const SSH_OUTPUT_LIMIT_BYTES = 256 * 1024;
 
 export interface ResolvedSshHost {
@@ -80,20 +83,17 @@ export async function resolveSshTarget(host: string): Promise<ResolvedSshHost> {
   return parseSshOutput((await runSshG(host)).stdout);
 }
 
-let baseline: Promise<Map<string, string[]>> | undefined;
-
 /**
  * A name no `Host` block matches resolves to plain OpenSSH defaults plus the
  * user's `Host *` block, which is what "not configured for this host" means.
  */
 export function sshBaseline(): Promise<Map<string, string[]>> {
-  baseline ??= runSshG(BASELINE_SENTINEL)
+  return runSshG(BASELINE_SENTINEL)
     .then(({ stdout }) => parseSshOptions(stdout))
     .catch((error: unknown) => {
       console.error("Server: could not read the SSH defaults", error);
       return new Map<string, string[]>();
     });
-  return baseline;
 }
 
 export interface SshOption {
@@ -136,24 +136,51 @@ export function parseHostKey(output: string): string | undefined {
 }
 
 /** Looks the host up in `known_hosts`; `ssh-keygen` handles hashed files. */
+export function hostKeyQuery(
+  { hostname, port }: SshTarget,
+  options: Map<string, string[]>,
+): string {
+  return (
+    firstValue(options, "hostkeyalias") ??
+    (port === 22 ? hostname : `[${hostname}]:${port}`)
+  );
+}
+
 export async function readHostKey(
-  hostname: string,
-  port: number,
+  query: string,
+  options: Map<string, string[]>,
 ): Promise<string | undefined> {
-  const query = port === 22 ? hostname : `[${hostname}]:${port}`;
-  try {
-    const { stdout } = await execFileAsync(
-      "/usr/bin/ssh-keygen",
-      ["-F", query],
-      {
-        timeout: SSH_CONFIG_TIMEOUT_MS,
-        maxBuffer: SSH_OUTPUT_LIMIT_BYTES,
-      },
-    );
-    return parseHostKey(stdout) ?? "known";
-  } catch {
-    return undefined;
+  for (const key of ["userknownhostsfile", "globalknownhostsfile"]) {
+    for (const paths of options.get(key) ?? []) {
+      // OpenSSH prints multiple paths on one line. Try a single filename
+      // containing spaces before splitting the list.
+      const files = (await stat(paths).then(
+        (s) => s.isFile(),
+        () => false,
+      ))
+        ? [paths]
+        : paths.split(/\s+/);
+      for (const file of files) {
+        if (!file || file === "none") continue;
+        const path = file.replace(/^~\//, homedir() + "/");
+        try {
+          if (!(await stat(path)).isFile()) continue;
+          const { stdout } = await execFileAsync(
+            "/usr/bin/ssh-keygen",
+            ["-F", query, "-f", path],
+            {
+              timeout: SSH_CONFIG_TIMEOUT_MS,
+              maxBuffer: SSH_OUTPUT_LIMIT_BYTES,
+            },
+          );
+          return parseHostKey(stdout) ?? "known";
+        } catch {
+          // Missing file or no match. Continue in OpenSSH's configured order.
+        }
+      }
+    }
   }
+  return undefined;
 }
 
 export function formatSshTarget(target: SshTarget): string {
@@ -197,18 +224,37 @@ async function queryPublicDns(hostname: string, type: "A" | "AAAA") {
   });
   if (!response.ok)
     throw new Error(`Public DNS returned HTTP ${response.status}.`);
-  return parsePublicDnsResponse(await response.json());
+  return parsePublicDnsResponse(await response.json()).filter(
+    (ip) => isIP(ip) === (type === "A" ? 4 : 6),
+  );
 }
 
-export async function resolvePublicAddresses(
+export function isLocalName(hostname: string): boolean {
+  const name = hostname.toLowerCase().replace(/\.$/, "");
+  return (
+    !isLiteralAddress(name) &&
+    (!name.includes(".") || /\.(local|localhost|home\.arpa)$/.test(name))
+  );
+}
+
+export async function resolveAddresses(
   hostname: string,
+  family?: string,
 ): Promise<string[]> {
   if (isLiteralAddress(hostname)) return [hostname];
+  if (isLocalName(hostname)) {
+    const records = await lookup(hostname, {
+      all: true,
+      family: family === "inet" ? 4 : family === "inet6" ? 6 : 0,
+    });
+    return [...new Set(records.map(({ address }) => address))];
+  }
 
-  const results = await Promise.allSettled([
-    queryPublicDns(hostname, "A"),
-    queryPublicDns(hostname, "AAAA"),
-  ]);
+  const types: ("A" | "AAAA")[] =
+    family === "inet" ? ["A"] : family === "inet6" ? ["AAAA"] : ["A", "AAAA"];
+  const results = await Promise.allSettled(
+    types.map((type) => queryPublicDns(hostname, type)),
+  );
   const addresses = [
     ...new Set(
       results.flatMap((result) =>
@@ -241,7 +287,7 @@ export async function checkSshConnection(host: string): Promise<number> {
         "-o",
         "BatchMode=yes",
         "-o",
-        "ConnectTimeout=3",
+        "ConnectTimeout=10",
         "-o",
         "ConnectionAttempts=1",
         "-o",
@@ -250,6 +296,8 @@ export async function checkSshConnection(host: string): Promise<number> {
         "ControlPath=none",
         "-o",
         "RemoteCommand=none",
+        "-o",
+        "ClearAllForwardings=yes",
         "--",
         host,
         "true",
@@ -260,6 +308,8 @@ export async function checkSshConnection(host: string): Promise<number> {
       },
     );
   } catch (error) {
+    if (error instanceof Error && "killed" in error && error.killed)
+      throw new Error("SSH check timed out after 15 seconds.");
     throw sshError(error);
   }
 

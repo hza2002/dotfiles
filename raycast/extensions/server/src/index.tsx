@@ -13,11 +13,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { OVERLAY_PATH } from "./config.ts";
 import { describeLocation, formatAddress } from "./geo.ts";
 import { openHost } from "./ghostty.ts";
-import { loadHosts } from "./hosts.ts";
+import { loadHosts, type HostsResult } from "./hosts.ts";
 import { readCachedInfo, refreshInfo } from "./info.ts";
 import {
   checkSshConnection,
   formatSshTarget,
+  hostKeyQuery,
   identityFiles,
   nonDefaultOptions,
   readHostKey,
@@ -90,7 +91,7 @@ function hostDetail({
           />
           <Detail.Metadata.Label
             title="Address"
-            text={address ?? "Resolving…"}
+            text={address ?? (info ? "Unavailable" : "Resolving…")}
           />
           <Detail.Metadata.Label
             title="Location"
@@ -128,7 +129,10 @@ function hostDetail({
             text={lastConnected.description}
           />
           {latency === undefined ? null : (
-            <Detail.Metadata.Label title="Latency" text={`${latency} ms`} />
+            <Detail.Metadata.Label
+              title="Connection Time"
+              text={`${latency} ms`}
+            />
           )}
           <Detail.Metadata.Label title="Tmux Session" text={host.tmuxSession} />
         </Detail.Metadata>
@@ -138,9 +142,39 @@ function hostDetail({
 }
 
 export default function Server() {
-  const { data, isLoading, error } = usePromise(() =>
-    readStoredConnected().then((stored) => loadHosts(stored)),
+  const [reload, setReload] = useState({ id: 0, alias: "", search: "" });
+  return (
+    <ServerList
+      key={reload.id}
+      refreshAlias={reload.alias}
+      initialSearch={reload.search}
+      reload={(alias, search) =>
+        setReload({ id: reload.id + 1, alias, search })
+      }
+    />
   );
+}
+
+function ServerList({
+  refreshAlias,
+  initialSearch,
+  reload,
+}: {
+  refreshAlias: string;
+  initialSearch: string;
+  reload: (alias: string, search: string) => void;
+}) {
+  const [search, setSearch] = useState(initialSearch);
+  const [partial, setPartial] = useState<HostsResult>();
+  const {
+    data: complete,
+    isLoading,
+    error,
+  } = usePromise(() =>
+    readStoredConnected().then((stored) => loadHosts(stored, setPartial)),
+  );
+  const data = complete ?? partial;
+  const [selected, setSelected] = useState(refreshAlias || undefined);
   const [infos, setInfos] = useState<Map<string, HostInfo>>(() => new Map());
   const [latencies, setLatencies] = useState<Map<string, number>>(
     () => new Map(),
@@ -193,7 +227,7 @@ export default function Server() {
       if (host === undefined) return;
 
       requested.current.add(alias);
-      readHostKey(host.target.hostname, host.target.port)
+      readHostKey(hostKeyQuery(host.target, host.sshOptions), host.sshOptions)
         .then((key) => patchHostKey(alias, key))
         .catch((keyError: unknown) =>
           console.error(
@@ -201,7 +235,7 @@ export default function Server() {
             keyError,
           ),
         );
-      refreshInfo([host])
+      refreshInfo([host], alias === refreshAlias)
         .then((fresh) => {
           const info = fresh.get(alias);
           if (info !== undefined) patchInfo(alias, info);
@@ -210,7 +244,7 @@ export default function Server() {
           console.error(`Server: lookup failed for ${alias}`, lookupError),
         );
     },
-    [loadedHosts],
+    [loadedHosts, refreshAlias],
   );
 
   useEffect(() => {
@@ -219,19 +253,20 @@ export default function Server() {
     let cancelled = false;
     readCachedInfo(loadedHosts)
       .then((cached) => {
-        if (!cancelled) setInfos(cached);
+        if (!cancelled) setInfos((current) => new Map([...cached, ...current]));
       })
       .catch((lookupError: unknown) =>
         console.error("Server: cached lookup failed", lookupError),
       );
 
-    // Raycast highlights the first row on open, so its detail needs data too.
-    ensureInfo(loadedHosts[0].alias);
-
     return () => {
       cancelled = true;
     };
-  }, [loadedHosts, ensureInfo]);
+  }, [loadedHosts]);
+
+  useEffect(() => {
+    ensureInfo(selected ?? loadedHosts?.[0]?.alias);
+  }, [selected, loadedHosts, ensureInfo]);
 
   function setLatency(alias: string, latency: number | undefined): void {
     setLatencies((current) => {
@@ -271,16 +306,6 @@ export default function Server() {
       const latency = await checkSshConnection(host.alias);
       setLatency(host.alias, latency);
       return `ready in ${latency} ms`;
-    });
-  }
-
-  function refreshLocation(host: Host): Promise<void> {
-    return runProbe(host, async () => {
-      const info = (await refreshInfo([host], true)).get(host.alias);
-      if (info === undefined) return "no address resolved";
-
-      patchInfo(host.alias, info);
-      return formatAddress(info) ?? "no address resolved";
     });
   }
 
@@ -325,9 +350,13 @@ export default function Server() {
       isShowingDetail
       isLoading={isLoading}
       searchBarPlaceholder="Filter SSH hosts"
-      onSelectionChange={ensureInfo}
+      filtering
+      searchText={search}
+      onSearchTextChange={setSearch}
+      selectedItemId={selected}
+      onSelectionChange={(id) => setSelected(id ?? undefined)}
     >
-      {loadedHosts?.length === 0 && !isLoading ? (
+      {!loadedHosts?.length && !data?.failures.length && !isLoading ? (
         <List.EmptyView
           icon={error ? Icon.Warning : Icon.Terminal}
           title={error ? "SSH hosts unavailable" : "No SSH hosts found"}
@@ -385,9 +414,10 @@ export default function Server() {
                   onAction={() => checkConnection(host)}
                 />
                 <Action
-                  title="Refresh IP and Location"
+                  title="Refresh SSH Routes and Location"
+                  shortcut={{ modifiers: ["cmd"], key: "r" }}
                   icon={Icon.Globe}
-                  onAction={() => refreshLocation(host)}
+                  onAction={() => reload(host.alias, search)}
                 />
                 <Action.CopyToClipboard
                   title="Copy SSH Target"
@@ -412,6 +442,44 @@ export default function Server() {
           />
         );
       })}
+      {data?.pending.map((alias) => (
+        <List.Item
+          key={alias}
+          id={alias}
+          title={alias}
+          subtitle="Resolving SSH configuration…"
+          icon={Icon.Clock}
+        />
+      ))}
+      {data?.failures.map(({ alias, reason }) => (
+        <List.Item
+          key={alias}
+          id={alias}
+          title={alias}
+          subtitle="SSH configuration failed"
+          icon={Icon.Warning}
+          detail={
+            <List.Item.Detail
+              metadata={
+                <Detail.Metadata>
+                  <Detail.Metadata.Label title="SSH Error" text={reason} />
+                </Detail.Metadata>
+              }
+            />
+          }
+          actions={
+            <ActionPanel>
+              <Action
+                title="Retry SSH Configuration"
+                icon={Icon.ArrowClockwise}
+                onAction={() => reload(alias, search)}
+                shortcut={{ modifiers: ["cmd"], key: "r" }}
+              />
+              <Action.Open title="Open SSH Config" target={SSH_CONFIG_PATH} />
+            </ActionPanel>
+          }
+        />
+      ))}
     </List>
   );
 }

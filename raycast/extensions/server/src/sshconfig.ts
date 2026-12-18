@@ -7,6 +7,8 @@ export const SSH_CONFIG_PATH = join(homedir(), ".ssh/config");
 const CONFIG_DIR = dirname(SSH_CONFIG_PATH);
 const PATTERN = /[*?![\]]/;
 const NOTE_LIMIT = 160;
+// A divider separates notes even when there is no blank line.
+const DIVIDER = /^([#=*_~─━-])\1{2,}(?:.*\1{3})?$/u;
 
 // Commented-out directives must never be mistaken for a host note.
 const DIRECTIVE = new RegExp(
@@ -62,7 +64,7 @@ function splitTokens(line: string): string[] {
 /** A comment block only counts when it sits directly above the `Host` line. */
 function noteFrom(block: string[]): string | undefined {
   const lines = block
-    .filter((line) => !DIRECTIVE.test(line))
+    .filter((line) => !DIRECTIVE.test(line) && !DIVIDER.test(line))
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter((line) => line !== "");
   if (lines.length === 0) return undefined;
@@ -85,7 +87,8 @@ export function parseSshConfig(text: string): SshConfigEntry[] {
     const line = code.trim();
 
     if (line === "") {
-      pending = comment === "" ? [] : [...pending, comment];
+      pending =
+        comment === "" || DIVIDER.test(comment) ? [] : [...pending, comment];
       continue;
     }
 

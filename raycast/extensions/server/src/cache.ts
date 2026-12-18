@@ -53,3 +53,24 @@ export function usableGeo(
     isp: typeof record.isp === "string" ? record.isp : "",
   };
 }
+
+export function addressCacheKey(hostname: string, family = "any"): string {
+  return JSON.stringify([hostname, family]);
+}
+
+// Serialize only storage updates. DNS and geolocation still run concurrently.
+export function cacheWriter(
+  read: (key: string) => Promise<Record<string, unknown>>,
+  write: (key: string, entries: Record<string, unknown>) => Promise<void>,
+) {
+  let pending = Promise.resolve();
+  return (key: string, updates: Record<string, unknown>) => {
+    if (!Object.keys(updates).length) return Promise.resolve();
+    const next = pending.then(async () => {
+      const current = await read(key);
+      await write(key, { ...current, ...updates });
+    });
+    pending = next.catch(() => {});
+    return next;
+  };
+}

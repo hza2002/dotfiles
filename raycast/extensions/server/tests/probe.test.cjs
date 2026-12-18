@@ -28,17 +28,15 @@ test("SSH options keep every value of a repeated key", async () => {
     "identityfile ~/.ssh/one\nidentityfile ~/.ssh/two\nport 22\n",
   );
 
-  assert.deepEqual(options.get("identityfile"), [
-    "~/.ssh/one",
-    "~/.ssh/two",
-  ]);
+  assert.deepEqual(options.get("identityfile"), ["~/.ssh/one", "~/.ssh/two"]);
   assert.deepEqual(options.get("port"), ["22"]);
   assert.deepEqual(identityFiles(options), ["~/.ssh/one", "~/.ssh/two"]);
   assert.deepEqual(identityFiles(new Map()), []);
 });
 
 test("non-default options drop whatever the baseline already says", async () => {
-  const { nonDefaultOptions, parseSshOptions } = await import("../src/probe.ts");
+  const { nonDefaultOptions, parseSshOptions } =
+    await import("../src/probe.ts");
   const options = parseSshOptions(
     [
       "host example",
@@ -51,9 +49,11 @@ test("non-default options drop whatever the baseline already says", async () => 
     ].join("\n"),
   );
   const baseline = parseSshOptions(
-    ["serveraliveinterval 300", "compression no", "hostname other.invalid"].join(
-      "\n",
-    ),
+    [
+      "serveraliveinterval 300",
+      "compression no",
+      "hostname other.invalid",
+    ].join("\n"),
   );
 
   // Only the host's own setting survives: the baseline match, the target
@@ -64,7 +64,8 @@ test("non-default options drop whatever the baseline already says", async () => 
 });
 
 test("without a baseline nothing is reported as non-default", async () => {
-  const { nonDefaultOptions, parseSshOptions } = await import("../src/probe.ts");
+  const { nonDefaultOptions, parseSshOptions } =
+    await import("../src/probe.ts");
   assert.deepEqual(
     nonDefaultOptions(parseSshOptions("compression yes\n"), new Map()),
     [],
@@ -80,7 +81,7 @@ test("host key types are shortened from known_hosts output", async () => {
 
   assert.equal(
     parseHostKey(
-      "# Host 137.131.23.121 found: line 12\n137.131.23.121 ssh-ed25519 AAAAC3Nza\n",
+      "# Host 203.0.113.42 found: line 12\n203.0.113.42 ssh-ed25519 AAAAC3Nza\n",
     ),
     "ed25519",
   );
@@ -93,10 +94,10 @@ test("SSH target formatting includes the user and brackets IPv6", async () => {
   assert.equal(
     formatSshTarget({
       user: "ubuntu",
-      hostname: "oracle.nand.fun",
+      hostname: "oracle.example.org",
       port: 22,
     }),
-    "ubuntu@oracle.nand.fun:22",
+    "ubuntu@oracle.example.org:22",
   );
   assert.equal(
     formatSshTarget({ user: "deploy", hostname: "2001:db8::1", port: 2222 }),
@@ -121,11 +122,75 @@ test("public DNS parsing keeps addresses and rejects Clash fake IPs", async () =
 });
 
 test("literal addresses bypass public DNS lookup", async () => {
-  const { resolvePublicAddresses } = await import("../src/probe.ts");
-  assert.deepEqual(await resolvePublicAddresses("192.0.2.10"), [
-    "192.0.2.10",
+  const { resolveAddresses } = await import("../src/probe.ts");
+  assert.deepEqual(await resolveAddresses("192.0.2.10"), ["192.0.2.10"]);
+  assert.deepEqual(await resolveAddresses("2001:db8::10"), ["2001:db8::10"]);
+});
+
+test("host key aliases override both hostname and port", async () => {
+  const { hostKeyQuery } = await import("../src/probe.ts");
+  const target = { user: "dev", hostname: "::1", port: 2300 };
+  assert.equal(hostKeyQuery(target, new Map()), "[::1]:2300");
+  assert.equal(hostKeyQuery({ ...target, port: 22 }, new Map()), "::1");
+  const opts = new Map([["hostkeyalias", ["backend.local"]]]);
+  assert.equal(hostKeyQuery(target, opts), "backend.local");
+});
+
+test("local names use the system resolver without calling public DNS", async (t) => {
+  const { isLocalName, resolveAddresses } = await import("../src/probe.ts");
+  for (const host of [
+    "build",
+    "box.LOCAL.",
+    "vm.home.arpa",
+    "test.localhost",
+  ]) {
+    assert.equal(isLocalName(host), true);
+  }
+  for (const host of ["box.local.example", "notlocal.example", "::1"]) {
+    assert.equal(isLocalName(host), false);
+  }
+  const fetch = t.mock.method(globalThis, "fetch", () => {
+    throw new Error("unexpected");
+  });
+  assert.deepEqual(await resolveAddresses("localhost", "inet"), ["127.0.0.1"]);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("public resolution only requests the configured address family", async (t) => {
+  const { resolveAddresses } = await import("../src/probe.ts");
+  const types = [];
+  t.mock.method(global, "fetch", async (url) => {
+    types.push(url.searchParams.get("type"));
+    return Response.json({
+      Answer: [{ data: "203.0.113.2" }, { data: "2001:db8::1" }],
+    });
+  });
+  assert.deepEqual(await resolveAddresses("test.invalid", "inet6"), [
+    "2001:db8::1",
   ]);
-  assert.deepEqual(await resolvePublicAddresses("2001:db8::10"), [
-    "2001:db8::10",
+  assert.deepEqual(await resolveAddresses("test.invalid", "inet"), [
+    "203.0.113.2",
   ]);
+  assert.deepEqual(types, ["AAAA", "A"]);
+});
+
+test("custom known_hosts files and none honor OpenSSH options", async (t) => {
+  const { mkdtemp, writeFile, rm } = require("node:fs/promises");
+  const { tmpdir } = require("node:os");
+  const { join } = require("node:path");
+  const { readHostKey } = await import("../src/probe.ts");
+  const dir = await mkdtemp(join(tmpdir(), "raycast-ssh-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "host keys");
+  await writeFile(
+    file,
+    "demo ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A".repeat(43) + "\n",
+  );
+  const options = new Map([
+    ["userknownhostsfile", [file]],
+    ["globalknownhostsfile", ["none"]],
+  ]);
+  assert.equal(await readHostKey("demo", options), "ed25519");
+  options.set("userknownhostsfile", ["none"]);
+  assert.equal(await readHostKey("demo", options), undefined);
 });

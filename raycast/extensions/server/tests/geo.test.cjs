@@ -28,7 +28,7 @@ test("private and reserved ranges are recognised", async () => {
   }
 
   const publicAddresses = [
-    "137.131.23.121",
+    "203.0.113.42",
     "113.219.237.121",
     "172.32.0.1",
     "8.8.8.8",
@@ -54,27 +54,30 @@ test("location responses are parsed and rejected", async () => {
     parseGeoResponse({ success: false, message: "Reserved range" }),
     undefined,
   );
-  assert.equal(parseGeoResponse({ success: true, country_code: "" }), undefined);
+  assert.equal(
+    parseGeoResponse({ success: true, country_code: "" }),
+    undefined,
+  );
   assert.equal(parseGeoResponse("not an object"), undefined);
 });
 
 test("addresses carry their flag and describe their location", async () => {
   const { describeLocation, formatAddress } = await import("../src/geo.ts");
   const publicInfo = {
-    addresses: ["137.131.23.121"],
+    addresses: ["203.0.113.42"],
     private: false,
     geo: { countryCode: "US", city: "Phoenix", isp: "Oracle Corporation" },
   };
 
-  assert.equal(formatAddress(publicInfo), "🇺🇸 137.131.23.121");
+  assert.equal(formatAddress(publicInfo), "🇺🇸 203.0.113.42");
   assert.equal(describeLocation(publicInfo), "Phoenix · Oracle Corporation");
 
   assert.equal(
-    formatAddress({ addresses: ["137.131.23.121"], private: false }),
-    "137.131.23.121",
+    formatAddress({ addresses: ["203.0.113.42"], private: false }),
+    "203.0.113.42",
   );
   assert.equal(
-    describeLocation({ addresses: ["137.131.23.121"], private: false }),
+    describeLocation({ addresses: ["203.0.113.42"], private: false }),
     "Unknown",
   );
   assert.equal(
@@ -86,4 +89,14 @@ test("addresses carry their flag and describe their location", async () => {
     "Local network",
   );
   assert.equal(formatAddress({ addresses: [], private: false }), undefined);
+});
+
+test("loopback endpoints are distinct from LAN addresses", async () => {
+  const { describeLocation } = await import("../src/geo.ts");
+  for (const address of ["::1", "127.0.0.2"]) {
+    assert.equal(
+      describeLocation({ addresses: [address], private: true }),
+      "Loopback",
+    );
+  }
 });

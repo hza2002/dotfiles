@@ -5,7 +5,8 @@ discovered from `~/.ssh/config` on every launch: literal `Host` patterns become
 list entries, wildcard and `Match` blocks are ignored, and `Include` files are
 followed in place. There is no inventory to maintain.
 
-Each alias is resolved with `ssh -G`, so the list shows the effective
+Fast results appear while slow aliases are pending. Failed aliases show an
+error with a retry action. Each alias is resolved with `ssh -G`, so the list shows the effective
 `user@hostname:port` without reimplementing SSH configuration semantics. Hosts
 whose effective user is `git` are hidden unless included in the overlay.
 Aliases with the same target, SSH route, and tmux session share the first
@@ -17,8 +18,8 @@ Write your own annotation for a host as a comment in `~/.ssh/config`: either the
 comment block directly above its `Host` line, or a trailing comment on the line
 itself, which wins. The annotation replaces the target in the list, while the
 target stays in the detail pane. A blank line or any other directive ends the
-block, commented-out directives are never mistaken for a note, and a note is cut
-at 160 characters. OpenSSH rejects unknown keywords outright (`Bad configuration
+block. Decorative dividers and commented-out directives are ignored. Notes
+are limited to 160 characters. OpenSSH rejects unknown keywords outright (`Bad configuration
 option`), so a dedicated `Note` field cannot exist — comments are the only
 channel.
 
@@ -68,15 +69,21 @@ host itself changes survives, and settings already shown as their own row
 (target, identity file, known-hosts files) never repeat. Option rows keep the
 lowercase names `ssh -G` prints, so they match what a terminal shows. Host keys
 are looked up locally with `ssh-keygen -F`, which handles hashed `known_hosts`
-files and opens no connection.
+files and opens no connection. User and global files follow the paths from
+`ssh -G`, including `none`. The lookup uses `HostKeyAlias` when set,
+otherwise the effective hostname and port.
 
-Addresses and locations are looked up for the selected host only, so opening
-the command makes no request at all. Addresses come from Cloudflare
-DNS-over-HTTPS and locations from ipwho.is; both are cached in Raycast
-LocalStorage — an hour for addresses, thirty days for locations. Locations are
-keyed by address, so two aliases pointing at one machine share a single lookup.
-Private addresses are marked 🏠 and never looked up. A cold host resolves in
-about a second, and `Refresh IP and Location` forces a refetch.
+Only the selected host triggers address and location lookups. Single-label
+names and names under `.local`, `.localhost` or `.home.arpa` use the system
+resolver, bypass the address cache and skip geolocation. IP literals skip DNS.
+Loopback addresses describe the local endpoint, which may be a tunnel.
+
+Other names use Cloudflare DNS-over-HTTPS. Raycast caches addresses for one
+hour by effective hostname and address family, and ipwho.is locations for
+thirty days by IP.
+Private and loopback addresses skip geolocation. Use `Refresh SSH Routes and
+Location` (Command-R) to reload SSH configuration, re-evaluate routes and
+refresh the selected host's address and location after a network change.
 
 `~/.config/server/config.json` is an optional overlay that is never required:
 a missing, empty, or unreadable file is ignored, and a broken one degrades to a
@@ -85,7 +92,9 @@ ones, rename them, or pick a different tmux session. Use `config.example.json`
 as the schema reference.
 
 Checking the complete non-interactive SSH connection still runs only when
-asked, and its result lasts until the Raycast command closes. Nothing is ever
+asked. Connection Time measures the full SSH command including route
+selection, login and remote command execution. The check has a 15-second
+deadline and disables forwards and connection sharing. Refreshing clears it. Nothing is ever
 written back to `~/.ssh/config`.
 
 ```sh

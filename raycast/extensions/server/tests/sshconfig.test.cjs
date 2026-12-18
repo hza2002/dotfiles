@@ -18,7 +18,7 @@ test("host lines yield aliases and wildcard patterns are ignored", async () => {
         "  ServerAliveInterval 300",
         "",
         "Host oracle   # cloud box",
-        "  HostName oracle.nand.fun",
+        "  HostName oracle.example.org",
       ].join("\n"),
     ),
     [
@@ -159,4 +159,23 @@ test("wildcard includes load every match and a missing file yields nothing", asy
     { alias: "beta" },
   ]);
   assert.deepEqual(await loadSshHosts(join(directory, "missing")), []);
+});
+
+test("section dividers separate notes without becoming subtitles", async () => {
+  const { parseSshConfig } = await import("../src/sshconfig.ts");
+  const text = [
+    "# old note",
+    "##### 🧰 Engineering #####",
+    "# Production VM",
+    "Host app",
+    "# === Backups ===",
+    "Host backup",
+    "# ---",
+    "Host worker # batch jobs",
+  ].join("\n");
+  assert.deepEqual(parseSshConfig(text), [
+    { kind: "alias", alias: "app", note: "Production VM" },
+    { kind: "alias", alias: "backup" },
+    { kind: "alias", alias: "worker", note: "batch jobs" },
+  ]);
 });

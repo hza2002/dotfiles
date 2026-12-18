@@ -15,11 +15,14 @@ test("address records expire after an hour", async () => {
   const now = 1_700_000_000_000;
 
   assert.deepEqual(
-    usableAddresses({ addresses: ["137.131.23.121"], at: now }, now),
-    ["137.131.23.121"],
+    usableAddresses({ addresses: ["203.0.113.42"], at: now }, now),
+    ["203.0.113.42"],
   );
   assert.equal(
-    usableAddresses({ addresses: ["137.131.23.121"], at: now - ADDRESS_TTL_MS - 1 }, now),
+    usableAddresses(
+      { addresses: ["203.0.113.42"], at: now - ADDRESS_TTL_MS - 1 },
+      now,
+    ),
     undefined,
   );
   assert.equal(usableAddresses({ addresses: [], at: now }, now), undefined);
@@ -42,4 +45,24 @@ test("location records outlive addresses and fill missing fields", async () => {
   );
   assert.equal(usableGeo({ at: now }, now), undefined);
   assert.equal(usableGeo(undefined, now), undefined);
+});
+
+test("writes from overlapping lookups merge and recover after storage errors", async () => {
+  const { cacheWriter, addressCacheKey } = await import("../src/cache.ts");
+  assert.notEqual(
+    addressCacheKey("test", "inet"),
+    addressCacheKey("test", "inet6"),
+  );
+  let cache = {};
+  const save = cacheWriter(
+    async () => cache,
+    async (_, data) => {
+      if (data.error) throw new Error("disk full");
+      cache = data;
+    },
+  );
+  await Promise.all([save("key", { a: 1 }), save("key", { b: 2 })]);
+  await assert.rejects(save("key", { error: true }), /disk full/);
+  await save("key", { c: 3 });
+  assert.deepEqual(cache, { a: 1, b: 2, c: 3 });
 });

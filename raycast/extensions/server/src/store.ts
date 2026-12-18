@@ -1,7 +1,8 @@
+import { cacheWriter } from "./cache.ts";
 import { LocalStorage } from "@raycast/api";
 
 const STORAGE_KEY = "lastConnected";
-export const ADDRESS_CACHE_KEY = "addressCache";
+export const ADDRESS_CACHE_KEY = "addressesByHostAndFamily";
 export const GEO_CACHE_KEY = "geoCache";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,12 +32,7 @@ export async function readCache<T>(key: string): Promise<Record<string, T>> {
   return (await readRecord(key)) as Record<string, T>;
 }
 
-export async function writeCache<T>(
-  key: string,
-  value: Record<string, T>,
-): Promise<void> {
-  await writeRecord(key, value);
-}
+export const writeCache = cacheWriter(readRecord, writeRecord);
 
 /**
  * Connections opened through this extension never reach the shell history,

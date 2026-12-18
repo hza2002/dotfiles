@@ -82,6 +82,8 @@ export function formatAddress(info: HostInfo): string | undefined {
 }
 
 export function describeLocation(info: HostInfo): string {
+  const address = info.addresses[0];
+  if (address === "::1" || address?.startsWith("127.")) return "Loopback";
   if (info.private) return "Local network";
 
   const parts = [info.geo?.city, info.geo?.isp].filter(
