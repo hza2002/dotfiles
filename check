@@ -17,6 +17,7 @@ usage() {
     '  cx-cli                   Codex quota and switching CLI' \
     '  zsh                      Zsh syntax and startup contract' \
     '  ghostty                  Ghostty configuration' \
+    '  frpp                     frp-panel client and LaunchAgent installer' \
     '  chrome-icon              Chrome icon installer and plist checks' \
     '  tools                    Personal command links and CC Switch transaction tests' \
     '  raycast [extension]      All extensions, or one extension' \
@@ -52,7 +53,7 @@ case "$COMPONENT:$SELECTOR" in
     fi
     ;;
   tmux:|tmux:startup|tmux:copy-mode) SCOPE=tmux ;;
-  cx-cli:|zsh:|ghostty:|tools:|chrome-icon:) SCOPE=$COMPONENT ;;
+  cx-cli:|zsh:|ghostty:|tools:|frpp:|chrome-icon:) SCOPE=$COMPONENT ;;
   raycast:*)
     SCOPE=raycast
     if [[ -n "$SELECTOR" ]]; then
@@ -75,7 +76,7 @@ TMUX_SOCKET="dotfiles-check-$$"
 FAILED=()
 
 COMMON_PACKAGES=(agent-config bat btop cx-cli gnupg nvim starship tmux yazi zsh)
-MACOS_PACKAGES=(chrome-icon tools ghostty sketchybar yabai "${COMMON_PACKAGES[@]}")
+MACOS_PACKAGES=(chrome-icon frpp tools ghostty sketchybar yabai "${COMMON_PACKAGES[@]}")
 
 cleanup() {
   tmux -L "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
@@ -626,6 +627,7 @@ check_component() {
   case "$component" in
     sketchybar) check_sketchybar "$selector" ;;
     ghostty) run "Ghostty config" check_ghostty_config ;;
+    frpp) run "frpp LaunchAgent installer" /bin/bash frpp/tests/install_test.sh ;;
     chrome-icon)
       run "Chrome Icon LaunchAgent installer" /bin/bash chrome-icon/tests/install_test.sh
       run "Chrome Icon plist files" check_plists
@@ -655,7 +657,7 @@ case "$COMPONENT" in
   all|repo)
     check_repository
     if [[ "$COMPONENT" = all ]]; then
-      for component in cx-cli zsh tmux chrome-icon tools ghostty sketchybar raycast; do
+      for component in cx-cli zsh tmux chrome-icon frpp tools ghostty sketchybar raycast; do
         check_component "$component"
       done
     fi

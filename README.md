@@ -342,6 +342,26 @@ generated plist is machine state and is not stored in Git.
 Run `gruvifier` and `ricon` only on explicit request. They modify images
 and application icons respectively, and `ricon` requests elevated access.
 
+### Optional frp-panel client
+
+On a Mac using frp-panel v1, run `stow frpp`. Provision the trusted shell
+assignments in `~/.config/frpp/client.env` separately with mode 0600.
+Run `~/.local/libexec/install-frpp-agent` to render the LaunchAgent and
+create the log directory. It preserves an existing `~/.local/bin/frpp`.
+On a fresh install it downloads the v0.1.37 client and checks its SHA-256.
+The launcher records only selected events and warning/error source locations in
+`~/Library/Logs/frpp` (0700, files 0600). macOS rotatelogs cycles through
+three files daily or at 5 MiB, whichever comes first. Treat logs as private.
+Credentials, tunnel configuration, logs, binaries and generated plists stay
+outside Git.
+
+For first registration only, run
+`launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.ghot.frpp.plist"`.
+Verify with `launchctl print "gui/$(id -u)/com.ghot.frpp"` and check the expected
+loopback listeners. The installer leaves running sessions alone. A loaded
+agent picks up plist changes at the next login. On v0.1.37 a visitor-only
+client may need its configuration re-sent from the panel after a restart.
+
 ## Yabai
 
 The Yabai package configures the macOS window-management stack. Deployment
@@ -567,6 +587,7 @@ using their package instructions.
 | `./check tmux copy-mode` | Only copy-mode behavior |
 | `./check zsh` | Zsh startup contract |
 | `./check ghostty` | Ghostty configuration |
+| `./check frpp` | macOS frp-panel client launcher and plist installation |
 | `./check chrome-icon` | Chrome icon installer and plist files |
 | `./check tools` | Personal command links, entry points, and CC Switch pairing and recovery tests |
 | `./check raycast network-control` | One extension's build, tests, and lint |
