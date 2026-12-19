@@ -220,11 +220,27 @@ check_zsh_startup() {
   )
   local mode arch output
 
+  # A freshly linked shell must work before the plugin installation step.
+  local bare="$CHECK_ROOT/zsh-bare"
+  mkdir -p "$bare/miniconda3/bin"
+  ln -s /bin/sh "$bare/miniconda3/bin/conda"
+  for mode in -ic -lic; do
+    if ! output=$("${shell_env[@]}" HOME="$bare" PATH=/usr/bin:/bin /bin/zsh "$mode" '
+      (( ! $+functions[abbr] )) && [[ -n $aliases[rm] ]] && print -r -- ready
+    ' </dev/null 2>&1) || [[ $output != ready ]]; then
+      printf 'Startup without Oh My Zsh failed (%s)\n%s\n' "$mode" "$output" >&2
+      return 1
+    fi
+  done
+
   mkdir -p "$test_home/.local/bin" "$test_home/.oh-my-zsh"
   cat >"$test_home/.local/bin/fnm" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = env ]; then
   [ "${FNM_ARCH:-}" = invalid ] && exit 1
+  case " $* " in
+    *" --use-on-cd "*) echo 'export FNM_CD_HOOK=1' ;;
+  esac
   printf '%s\n' \
     "export FNM_MULTISHELL_PATH='$XDG_STATE_HOME/fnm_multishells/current'" \
     'export PATH="$FNM_MULTISHELL_PATH/bin:$PATH"' \
@@ -268,7 +284,7 @@ EOF
           (( ${#fnm_paths} == 1 ))
           [[ "$fnm_paths[1]" == "$FNM_MULTISHELL_PATH/bin" ]]
           if [[ "$FNM_ARCH" == valid ]]; then
-            [[ "$FNM_HOOK_RAN" == 1 ]]
+            [[ "$FNM_HOOK_RAN" == 1 && -z $FNM_CD_HOOK ]]
           else
             [[ "$FNM_MULTISHELL_PATH" == "$HOME/runtime/fnm_multishells/old" ]]
           fi
@@ -345,6 +361,10 @@ EOF
   mkdir -p "$default_node" "$test_home/missing"
   ln -s /usr/bin/false "$default_node/node"
   touch "$test_home/missing/.node-version"
+  for mode in -ic -lic; do
+    "${shell_env[@]}" PATH="$test_home/.local/bin:/usr/bin:/bin" /bin/zsh "$mode" \
+      '[[ $FNM_CD_HOOK == 1 ]]' </dev/null || return 1
+  done
   for mode in -c -lc; do
     "${shell_env[@]}" PATH="$test_home/.local/bin:/usr/bin:/bin" \
       SSH_CONNECTION="127.0.0.1 1234 127.0.0.1 22" /bin/zsh "$mode" '
@@ -405,7 +425,7 @@ EOF
         expansions=(batcat '' dust 'fdfind .')
         ;;
       complete)
-        for tool in bat duf fd; do ln -s /bin/sh "$cli_bin/$tool"; done
+        for tool in bat duf fd eza; do ln -s /bin/sh "$cli_bin/$tool"; done
         expansions=(bat duf dust 'fd .')
         ;;
     esac
@@ -419,6 +439,16 @@ EOF
         shift
       done
 
+      [[ ${session_abbr[codex]-} == "codex --dangerously-bypass-approvals-and-sandbox" &&
+         ${session_abbr[claude]-} == "claude --dangerously-skip-permissions" ]] || {
+        print -u2 -- "Interactive agent abbreviations changed"
+        exit 1
+      }
+      if [[ $1 == complete ]]; then
+        [[ ${session_abbr[ls]-} == "eza "* ]] || exit 1
+      else
+        [[ -z ${session_abbr[ls]-} ]] || exit 1
+      fi
       if [[ $1 == fzf-only ]]; then
         # Simulate a nested shell that inherited the previous fd configuration.
         export FZF_DEFAULT_COMMAND="fd --type f --hidden --follow"
@@ -485,6 +515,36 @@ EOF
       printf 'Zsh toolchain startup contract failed (%s)\n' "$profile" >&2
       return 1
     fi
+  done
+
+  # Stale shims alone must not hide system Java. A standalone jenv install
+  # should work in direct commands even when the interactive plugin is absent.
+  mkdir -p "$fixture_home/.jenv/bin" "$fixture_home/.jenv/shims"
+  ln -s /usr/bin/true "$fixture_home/.local/bin/java"
+  ln -s /usr/bin/true "$fixture_home/.jenv/shims/java"
+  for profile in missing installed; do
+    if [[ $profile == installed ]]; then
+      ln -s /usr/bin/true "$fixture_home/.jenv/bin/jenv"
+    fi
+    for mode in -fc -fic; do
+      "${shell_env[@]}" HOME="$fixture_home" ZSH_OS=fixture PATH="$fixture_home/.local/bin" \
+        /bin/zsh "$mode" '
+          source "$ZDOTDIR/.config/zsh/environment.zsh"
+          if [[ $1 == installed ]]; then
+            [[ $commands[java] == "$HOME/.jenv/shims/java" ]] || exit 1
+          else
+            [[ $commands[java] == "$HOME/.local/bin/java" ]] || exit 1
+          fi
+          if [[ -o interactive ]]; then
+            source "$ZDOTDIR/.zshrc"
+            if [[ $1 == installed ]]; then
+              (( ${lazyloaded_commands[(Ie)jenv]} )) || exit 1
+            else
+              (( ! ${lazyloaded_commands[(Ie)jenv]} )) || exit 1
+            fi
+          fi
+        ' zsh "$profile" </dev/null || { echo "jenv startup failed ($profile $mode)" >&2; return 1; }
+    done
   done
 
   mkdir -p "$fixture_home/.fnm"

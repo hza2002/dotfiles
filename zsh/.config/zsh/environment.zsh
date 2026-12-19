@@ -5,6 +5,7 @@ typeset -U path
   emulate -L zsh
   local dir data=${XDG_DATA_HOME:-$HOME/.local/share}
   local dispatch=${ZDOTDIR:-$HOME}/.config/zsh/fnm-exec
+  local jenv_root=${JENV_ROOT:-$HOME/.jenv}
   local mbx="$HOME/Library/Application Support/mbx/bin"
   local uv_bin=${UV_PYTHON_BIN_DIR:-$data/uv/bin}
   local fnm_dir=${FNM_DIR:-$data/fnm} fnm_env
@@ -26,7 +27,7 @@ typeset -U path
   for dir in "$path[@]"; do
     case $dir in
       /bin|/sbin|/usr/*|/opt/homebrew/*|"$HOME/.local/bin"|"$HOME/.cargo/bin") break ;;
-      "$mbx"|"$uv_bin"|"$dispatch"|"$default_node"|"${FNM_MULTISHELL_PATH:-}/bin") break ;;
+      "$jenv_root/shims"|"$mbx"|"$uv_bin"|"$dispatch"|"$default_node"|"${FNM_MULTISHELL_PATH:-}/bin") break ;;
     esac
     inherited+=("$dir")
   done
@@ -46,6 +47,21 @@ typeset -U path
   fi
   path=("$tools[@]" "$path[@]")
   ########################## 🔼 PATH 🔼 ##########################
+
+  # A GPU driver alone doesn't provide a CUDA toolkit.
+  if [[ $ZSH_OS == Linux && -x /usr/local/cuda/bin/nvcc ]]; then
+    path+=(/usr/local/cuda/bin)
+    if [[ -d /usr/local/cuda/lib64 && :${LD_LIBRARY_PATH:-}: != *:/usr/local/cuda/lib64:* ]]; then
+      export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/usr/local/cuda/lib64"
+    fi
+  fi
+
+  # Direct commands need the shims to respect .java-version. Never run
+  # jenv init here: it rehashes shims and installs interactive shell hooks.
+  [[ -x $jenv_root/bin/jenv ]] && path+=("$jenv_root/bin")
+  if [[ -d $jenv_root/shims ]] && whence -p jenv >/dev/null; then
+    path=("$jenv_root/shims" "$path[@]")
+  fi
 
   ########################## 🔽 RUST 🔽 ##########################
   if [[ -r $HOME/.cargo/env ]]; then
@@ -72,7 +88,11 @@ typeset -U path
   if (( $+commands[fnm] )); then
     local old=${FNM_MULTISHELL_PATH:-}
     if [[ -o interactive ]]; then
-      if fnm_env="$(fnm env --use-on-cd --version-file-strategy recursive --shell zsh)"; then
+      # Before the first Node install, keep fnm usable without making every
+      # directory change complain about the missing default version.
+      local -a fnm_cd=()
+      [[ -x $default_node/node ]] && fnm_cd=(--use-on-cd)
+      if fnm_env="$(fnm env "$fnm_cd[@]" --version-file-strategy recursive --shell zsh)"; then
         eval "$fnm_env"
         path=("${(@)path:#${(b)default_node}}")
       fi

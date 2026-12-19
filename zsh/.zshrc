@@ -44,10 +44,12 @@ else
   plugins=("${(@)plugins:#fzf-tab}")
 fi
 zvm_after_init_commands+=( # zvm resets plugin bindings during deferred initialization.
-  'zvm_bindkey viins " " abbr-expand-and-insert'
+  'if (( $+widgets[abbr-expand-and-insert] )); then zvm_bindkey viins " " abbr-expand-and-insert; fi'
   'zvm_bindkey viins "^ " magic-space'
 )
-source $ZSH/oh-my-zsh.sh
+# Stow can run before the plugin install. Keep the rest of the shell usable,
+# including the trash alias, even while Oh My Zsh is absent.
+[[ -r $ZSH/oh-my-zsh.sh ]] && source "$ZSH/oh-my-zsh.sh"
 typeset -U fpath
 ########################## 🔼 OH MY ZSH 🔼 #####################
 
@@ -72,7 +74,10 @@ fi
 ########################## 🔼 ZSH-ABBR GUARD 🔼 ################
 
 ########################## 🔽 BIND KEY 🔽 ######################
-function bindkey_zsh_vim() { bindkey -M vicmd $1 $2 && bindkey -M viins $1 $2 }
+function bindkey_zsh_vim() {
+  (( $+widgets[$2] )) || return 0
+  bindkey -M vicmd "$1" "$2" && bindkey -M viins "$1" "$2"
+}
 bindkey_zsh_vim "\e[A" history-substring-search-up # zsh-history-substring-search: Up arrow
 bindkey_zsh_vim "\e[B" history-substring-search-down # zsh-history-substring-search: Down arrow
 bindkey_zsh_vim "^Z" fancy-ctrl-z # fancy-ctrl-z
@@ -119,8 +124,19 @@ add-zsh-hook zshaddhistory _ignore_unknown_command_history # Filter history befo
 (( $+commands[starship] )) && eval "$(starship init zsh)"
 ########################## 🔼 PROMPT 🔼 ########################
 
+########################## 🔽 JAVA 🔽 ##########################
+# The shims already select Java. Only jenv's shell commands need its hook.
+if (( $+functions[lazyload] && ! $+functions[jenv] && ! $+aliases[jenv] )) && whence -p jenv >/dev/null; then
+  function _init_jenv() {
+    local hook
+    hook=$(command jenv init - zsh) && eval "$hook"
+  }
+  lazyload jenv -- _init_jenv
+fi
+########################## 🔼 JAVA 🔼 ##########################
+
 ########################## 🔽 CONDA 🔽 #########################
-if [[ -f "$HOME/miniconda3/bin/conda" && -x "$HOME/miniconda3/bin/conda" ]] &&
+if (( $+functions[lazyload] )) && [[ -x "$HOME/miniconda3/bin/conda" ]] &&
    (( ! $+functions[conda] && ! $+aliases[conda] )); then
   # Respect a different Conda installation earlier in PATH.
   if ! _conda_on_path=$(whence -p conda) ||
@@ -137,44 +153,49 @@ fi
 
 ########################## 🔽 ABBREVIATION 🔽 ###################
 # Dotfile-owned abbreviations are session-only and silent at startup.
-if whence -p bat >/dev/null; then
-  abbr -S -f --quieter cat='bat'
-elif whence -p batcat >/dev/null; then
-  abbr -S -f --quieter cat='batcat'
-fi
-whence -p duf >/dev/null && abbr -S -f --quieter df='duf'
-whence -p dust >/dev/null && abbr -S -f --quieter du='dust'
-# The interactive search honors fd's ignore rules.
-if whence -p fd >/dev/null; then
-  abbr -S -f --quieter find='fd .'
-elif whence -p fdfind >/dev/null; then
-  abbr -S -f --quieter find='fdfind .'
-fi
-unalias l la ll ls lsa 2>/dev/null # Remove Oh My Zsh list aliases.
-abbr -S -f --quieter ls='eza --git --group-directories-first --icons=auto'
-abbr -S --quieter ll='eza --long --git --group-directories-first --icons=auto'
-abbr -S --quieter la='eza --long --all --git --group-directories-first --icons=auto'
-abbr -S --quieter lg='lazygit'
-abbr -S --quieter lzd='lazydocker'
-abbr -S -f --quieter make='make -j10' # Run up to 10 jobs in parallel.
-unalias md 2>/dev/null # Remove Oh My Zsh's mkdir shortcut.
-abbr -S --quieter md='mkdir -pv'
-abbr -S -f --quieter mkdir='mkdir -pv'
-abbr -S --quieter nn='nvim'
-abbr -S -f --quieter ping='ping -c 5' # Stop after five replies.
-if [[ "$ZSH_OS" == "Linux" ]]; then # Ubuntu/Linux settings
-  abbr -S --quieter update='sudo apt update && sudo apt upgrade -y'
-elif [[ "$ZSH_OS" == "Darwin" ]]; then # macOS settings
-  abbr -S --quieter update='brew update && brew upgrade && brew cleanup'
+if (( $+functions[abbr] )); then
+  if whence -p bat >/dev/null; then
+    abbr -S -f --quieter cat='bat'
+  elif whence -p batcat >/dev/null; then
+    abbr -S -f --quieter cat='batcat'
+  fi
+  whence -p duf >/dev/null && abbr -S -f --quieter df='duf'
+  whence -p dust >/dev/null && abbr -S -f --quieter du='dust'
+  # The interactive search honors fd's ignore rules.
+  if whence -p fd >/dev/null; then
+    abbr -S -f --quieter find='fd .'
+  elif whence -p fdfind >/dev/null; then
+    abbr -S -f --quieter find='fdfind .'
+  fi
+  if (( $+commands[eza] )); then
+    unalias l la ll ls lsa 2>/dev/null # Remove Oh My Zsh list aliases.
+    abbr -S -f --quieter ls='eza --git --group-directories-first --icons=auto'
+    abbr -S --quieter ll='eza --long --git --group-directories-first --icons=auto'
+    abbr -S --quieter la='eza --long --all --git --group-directories-first --icons=auto'
+  fi
+  (( $+commands[lazygit] )) && abbr -S --quieter lg='lazygit'
+  (( $+commands[lazydocker] )) && abbr -S --quieter lzd='lazydocker'
+  abbr -S -f --quieter make='make -j10' # Run up to 10 jobs in parallel.
+  unalias md 2>/dev/null # Remove Oh My Zsh's mkdir shortcut.
+  abbr -S --quieter md='mkdir -pv'
+  abbr -S -f --quieter mkdir='mkdir -pv'
+  (( $+commands[nvim] )) && abbr -S --quieter nn='nvim'
+  abbr -S -f --quieter ping='ping -c 5' # Stop after five replies.
+  if [[ "$ZSH_OS" == "Linux" ]]; then # Ubuntu/Linux settings
+    abbr -S --quieter update='sudo apt update && sudo apt upgrade -y'
+  elif [[ "$ZSH_OS" == "Darwin" ]]; then # macOS settings
+    abbr -S --quieter update='brew update && brew upgrade && brew cleanup'
+  fi
 fi
 ########################## 🔼 ABBREVIATION 🔼 ###################
 
 ########################## 🔽 AI AGENT CLI 🔽 ###################
-# The CLIs run yolo by default. Plain `codex` does not switch accounts.
-# The cx CLI owns quota queries and provider switches.
-abbr -S -f --quieter claude='claude --dangerously-skip-permissions'
-abbr -S -f --quieter codex='codex --dangerously-bypass-approvals-and-sandbox'
-source "${ZDOTDIR:-$HOME}/.config/zsh/cc-switch.zsh"
+# The CLIs run yolo by default. The cx CLI owns account switching.
+if (( $+functions[abbr] )); then
+  abbr -S -f --quieter claude='claude --dangerously-skip-permissions'
+  abbr -S -f --quieter codex='codex --dangerously-bypass-approvals-and-sandbox'
+  source "${ZDOTDIR:-$HOME}/.config/zsh/cc-switch.zsh"
+fi
 # PaneSkin for interactive launches. Use `command claude` or `command codex` to bypass.
 _paneskin_launch() {
   local app=$1

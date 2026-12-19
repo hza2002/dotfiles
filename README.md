@@ -17,8 +17,10 @@ as its own module. A missing or partial installation on the agreed list is
 reported as incomplete.
 
 The repository includes configuration for multiple workflows. Choose optional
-integrations and development toolchains per device. Each selected module
-still needs the dependencies listed in its installation contract.
+integrations and development toolchains per device. Use the same `main`
+branch and link only the chosen packages. A missing optional tool should
+leave unrelated commands usable. Install dependencies during deployment,
+never during shell startup.
 
 Tracked dotfiles remain configuration source. Module-owned installers handle
 the few operations that need deterministic local behavior, while `./check`
@@ -132,7 +134,9 @@ macOS mbx precedes rustup when installed. Homebrew completion files must
 be available before Oh My Zsh runs compinit in each interactive shell.
 
 With fnm, install a default Node and the versions your projects declare.
-Interactive shells use the native directory hook. For direct commands,
+Open a new shell after setting the first default. Until then, interactive
+shells initialize fnm without running `fnm use` on every directory change.
+Once a default is present they use the native directory hook. For direct commands,
 [`fnm-exec/node`](zsh/.config/zsh/fnm-exec/node) and its npm, npx and pnpm
 links ask `fnm exec` to resolve the version at the working directory, including
 parent directories. A missing version fails the requested Node command
@@ -145,6 +149,12 @@ Run `stow -t "$HOME" zsh` after pulling new files. The startup tests in
 in a fresh terminal and via `zsh -c` to verify the installed toolchain.
 
 ### Interactive setup
+
+Linking the package before installing Oh My Zsh is safe. The shell still
+sets up the trash alias and the shared environment. Abbreviations and
+lazy Conda initialization require their plugins. The `ls` abbreviation
+also requires Eza. A usable fallback shell does not mean installation is
+complete. Verify the tools and plugins selected for the device separately.
 
 The shell initializes Starship when it is installed. Starship
 configuration is owned by its separate package because Yazi consumes it too.
@@ -194,6 +204,8 @@ One Zsh package contains the integrations for all of them.
 
 | Integration | What to install and verify when selected |
 | --- | --- |
+| Java | Install the required JDKs. For jenv, register each JDK and run `jenv rehash`. Direct commands use its shims so `.java-version` works without shell hooks. The interactive `jenv` command loads the hook on first use with zsh-lazyload. Check `java -version` as well as `jenv version` after upgrades. A moving Homebrew link can outlive its original version label. |
+| CUDA | Linux shells add the toolkit under `/usr/local/cuda` only when its `nvcc` is executable. A driver-only system needs no toolkit paths. |
 | Conda | The shell loads the Miniconda hook on first use when the installation under `~/miniconda3` provides the command. An existing Conda function or another executable earlier in PATH takes precedence. Verify activation of a project environment. |
 | Node.js | Use fnm when the device needs per-project version selection. Install the required Node versions and verify selection at shell startup and on directory changes. |
 | Rust | Install rustup and the project toolchain. On macOS, optionally install mbx and run `mbx setup` after reviewing target protection. Verify with `zsh -lc 'whence -a cargo; cargo -V; mbx doctor'` and `zsh -c 'whence -a cargo'`. |
