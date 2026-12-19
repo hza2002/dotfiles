@@ -1,4 +1,11 @@
 **/.DS_Store
+.env
+.env.*
+!.env.example
+/frpp/.config/frpp/client.env
+/gnupg/.gnupg/*
+!/gnupg/.gnupg/gpg-agent.conf
+!/gnupg/.gnupg/pinentry-smart
 !/chrome-icon/.local/share/icons/
 nvim/.config/nvim/plugin
 yazi/.config/yazi/flavors/

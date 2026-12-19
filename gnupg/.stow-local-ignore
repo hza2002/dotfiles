@@ -1,0 +1,2 @@
+# Only deploy the agent configuration and its pinentry wrapper.
+^/\.gnupg/(?!(gpg-agent\.conf|pinentry-smart)$).+

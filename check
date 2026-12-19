@@ -124,13 +124,17 @@ check_stow_runtime_files() {
   local source="$CHECK_ROOT/stow-source" target="$CHECK_ROOT/stow-runtime-home"
   local caller_home="$CHECK_ROOT/stow-caller"
   local package path
+  local -a packages=(frpp gnupg nvim yazi)
   local -a runtime=(
+    frpp/.config/frpp/client.env
+    gnupg/.gnupg/private-keys-v1.d/example.key
     nvim/.config/nvim/plugin/local.lua
     nvim/.config/nvim/CHEATSHEET.md
     yazi/.config/yazi/plugins/example.yazi/main.lua
     yazi/.config/yazi/flavors/example.yazi/flavor.toml
   )
-  local -a config=(nvim/.config/nvim/init.lua yazi/.config/yazi/package.toml)
+  local -a config=(frpp/.config/frpp/run.sh gnupg/.gnupg/gpg-agent.conf
+    gnupg/.gnupg/pinentry-smart nvim/.config/nvim/init.lua yazi/.config/yazi/package.toml)
 
   mkdir -p "$source" "$caller_home"
   # Personal Stow settings must not suppress links or redirect the package source.
@@ -141,7 +145,7 @@ check_stow_runtime_files() {
     mkdir -p "$source/${path%/*}"
     cp "$path" "$source/$path"
   done
-  for package in nvim yazi; do
+  for package in "${packages[@]}"; do
     if [[ -f "$package/.stow-local-ignore" ]]; then
       cp "$package/.stow-local-ignore" "$source/$package/"
     fi
@@ -152,7 +156,7 @@ check_stow_runtime_files() {
   done
 
   cd "$source"
-  stow_in_test_home "$target" nvim yazi
+  stow_in_test_home "$target" "${packages[@]}"
   for path in "${runtime[@]}"; do
     path="$target/${path#*/}"
     if [[ -e "$path" || -L "$path" ]]; then
@@ -163,7 +167,7 @@ check_stow_runtime_files() {
     printf 'device runtime\n' > "$path"
   done
 
-  stow_in_test_home "$target" --restow nvim yazi
+  stow_in_test_home "$target" --restow "${packages[@]}"
   for path in "${runtime[@]}"; do
     path="$target/${path#*/}"
     [[ -f "$path" && ! -L "$path" && $(cat "$path") == 'device runtime' ]] ||
