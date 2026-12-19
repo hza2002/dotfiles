@@ -20,8 +20,8 @@ usage() {
     '  ghostty                  Ghostty configuration' \
     '  frpp                     frp-panel client and LaunchAgent installer' \
     '  chrome-icon              Chrome icon installer and plist checks' \
-    '  tools                    Personal command links and CC Switch transaction tests' \
-    '  raycast [extension]      All extensions, or one extension' \
+    '  tools                    Personal commands, tmux targets and CC Switch transactions' \
+    '  raycast [extension]      Build, typecheck, test and lint (Node 24+)' \
     '' \
     'Stow tests use temporary homes. See the README for live package checks.' \
     'Use ./check sketchybar front_app, for example, for front_app_test.sh.'
@@ -180,6 +180,23 @@ check_stow_runtime_files() {
   done
 }
 
+check_tracked_files() {
+  local ignored
+  # Do not let a developer's global Git excludes change the CI result.
+  ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+  if [[ -n $ignored ]]; then
+    printf 'Tracked files excluded by repository rules:\n%s\n' "$ignored" >&2
+    return 1
+  fi
+}
+
+# rg exits 1 for an empty selection. Preserve all other errors, including
+# unreadable paths, which a loop over process substitution would hide.
+find_sources() {
+  rg --hidden --null --glob '!.git/**' --glob '!**/node_modules/**' "$@" ||
+    [[ $? -eq 1 ]]
+}
+
 check_shell_syntax() {
   local scope=${1:-.} file first
 
@@ -193,13 +210,14 @@ check_shell_syntax() {
     done
   fi
 
-  while IFS= read -r file; do
+  find_sources -l '^#!.*(ba)?sh$' -- "$scope" >"$CHECK_ROOT/shell-files"
+  while IFS= read -r -d '' file; do
     IFS= read -r first < "$file" || true
     case "$first" in
       *bash*) /bin/bash -n "$file" ;;
       *'/sh') /bin/sh -n "$file" ;;
     esac
-  done < <(rg --hidden -l '^#!.*(ba)?sh$' --glob '!.git/**' --glob '!**/node_modules/**' -- "$scope")
+  done <"$CHECK_ROOT/shell-files"
 }
 
 check_zsh_startup() {
@@ -566,8 +584,8 @@ EOF
 
 check_python_and_toml() {
   local scope=${1:-.} manifest="$CHECK_ROOT/python-toml-files"
-  rg --files --hidden --type py --type toml --null --glob '!.git/**' --glob '!**/node_modules/**' -- "$scope" >"$manifest" \
-    || { [[ $? -eq 1 ]] && return 0; return 1; }
+  find_sources --files --type py --type toml -- "$scope" >"$manifest"
+  [[ -s "$manifest" ]] || return 0
   require python3
   python3 - "$manifest" <<'PYTHON'
 import ast
@@ -597,13 +615,30 @@ for name in Path(sys.argv[1]).read_bytes().split(b"\0"):
 PYTHON
 }
 
+check_lua() {
+  local file
+  local -a files=()
+  find_sources --files --glob '*.lua' -- nvim yazi >"$CHECK_ROOT/lua-files"
+  while IFS= read -r -d '' file; do
+    files+=("$file")
+  done <"$CHECK_ROOT/lua-files"
+  # Parse without loading user init files, plugins or language servers.
+  luajit - "${files[@]}" <<'LUA'
+for _, path in ipairs(arg) do assert(loadfile(path)) end
+LUA
+}
+
 check_json() {
   local scope=${1:-.} file
 
-  while IFS= read -r file; do
+  find_sources --files --glob '*.json' -- "$scope" >"$CHECK_ROOT/json-files"
+  while IFS= read -r -d '' file; do
     require jq
-    jq empty "$file"
-  done < <(rg --files --hidden --glob '*.json' --glob '!.git/**' --glob '!**/node_modules/**' -- "$scope")
+    jq -se 'length == 1' "$file" >/dev/null || {
+      printf 'Expected one JSON value in %s\n' "$file" >&2
+      return 1
+    }
+  done <"$CHECK_ROOT/json-files"
 }
 
 check_agent_skills() {
@@ -684,9 +719,16 @@ check_tmux() {
 }
 
 check_ghostty_config() {
-  require ghostty
+  local binary
+  binary=$(command -v ghostty || true)
+  if [[ -z $binary && -x /Applications/Ghostty.app/Contents/MacOS/ghostty ]]; then
+    binary=/Applications/Ghostty.app/Contents/MacOS/ghostty
+  fi
+  [[ -x $binary ]] || { echo "missing required command: ghostty" >&2; return 1; }
+  # A terminal can pass the resources of a different, even removed, build.
+  unset GHOSTTY_RESOURCES_DIR
   # Ghostty reopens stdout. A pipe preserves earlier checks in redirected logs.
-  HOME="$MACOS_HOME" ghostty +validate-config \
+  HOME="$MACOS_HOME" "$binary" +validate-config \
     --config-file="$MACOS_HOME/.config/ghostty/config" | cat
 }
 
@@ -708,8 +750,14 @@ check_raycast_extension() {
     # check builds somewhere disposable instead: checking a component must not
     # deploy it.
     npm run build -- -o "$CHECK_ROOT/raycast-$extension"
+    ./node_modules/.bin/tsc --noEmit
     npm test
-    npm run lint
+    if [[ $(uname -s) == Darwin ]]; then
+      npm run lint
+    else
+      # Keep the online Raycast author lookup out of the Linux test job.
+      ./node_modules/.bin/eslint src
+    fi
   )
 }
 
@@ -721,10 +769,16 @@ check_syntax() {
 }
 
 check_repository() {
+  run "tracked files respect repository ignore rules" check_tracked_files
   run "macOS Stow profile" stow_in_test_home "$MACOS_HOME" "${MACOS_PACKAGES[@]}"
   run "Linux Stow profile" stow_in_test_home "$LINUX_HOME" "${COMMON_PACKAGES[@]}"
   run "Stow runtime files" check_stow_runtime_files
   check_syntax .
+  if command -v luajit >/dev/null; then
+    run "Neovim and Yazi Lua syntax" check_lua
+  else
+    printf '%s\n' 'SKIP - Lua syntax requires LuaJIT'
+  fi
   run "agent skill layout" check_agent_skills
   if [[ -d "$HOME/.local/share/agy-renderer" ]]; then
     run "Antigravity status line (fixtures)" sh .agents/skills/agent-config/tests/agy-statusline.sh
@@ -767,7 +821,12 @@ check_component() {
       ;;
   esac
 
-  if [[ $(uname -s) != Darwin ]]; then
+  # Linux dotfiles don't require Node. The separate CI job opts in explicitly.
+  if [[ $(uname -s) != Darwin && $component == raycast && $COMPONENT == all ]]; then
+    printf '\nSKIP - use ./check raycast after installing extension dependencies\n'
+    return
+  fi
+  if [[ $(uname -s) != Darwin && $component != raycast ]]; then
     printf '\nSKIP - %s runtime checks require macOS\n' "$component"
     return
   fi
@@ -789,7 +848,7 @@ check_component() {
     raycast)
       if [[ -z "$selector" ]]; then
         for extension_dir in raycast/extensions/*; do
-          [[ -f "$extension_dir/package.json" ]] || continue
+          [[ -d "$extension_dir" ]] || continue
           run "Raycast $(basename "$extension_dir")" check_raycast_extension "$(basename "$extension_dir")"
         done
       else

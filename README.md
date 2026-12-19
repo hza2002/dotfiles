@@ -613,6 +613,27 @@ Stow profile and component checks use temporary homes and this checkout's
 `.stowrc`. During deployment, verify the selected modules on the device
 using their package instructions.
 
+The [Check workflow](.github/workflows/check.yml) runs on pull requests, pushes
+to `main` and `wmu`, and manual dispatch. It has read-only repository access.
+Three jobs run independently.
+
+- **Linux** runs `./check` on Ubuntu 24.04 with tmux 3.8a built from a
+  checksum-verified release. LuaJIT parses Neovim and Yazi files without
+  loading plugins. The job checks the submitted diff for whitespace errors. The
+  repository check rejects tracked files matched by repository ignore rules,
+  including FRPP credentials and GnuPG key material. It does not inspect
+  arbitrary file contents for secrets.
+- **macOS** exercises shell startup, personal tools, LaunchAgent installers,
+  time zone handling and Yabai integration using temporary homes, command
+  doubles and a private tmux socket.
+- **Raycast** uses Node 24 and `npm ci --ignore-scripts` in each extension,
+  then runs `./check raycast`. The build generates types before `tsc --noEmit`.
+  Linux runs ESLint locally. The full macOS check also runs Raycast's online
+  author validation. A normal Linux `./check` does not require Node.
+
+Keep desktop integration checks on a configured Mac. CI never deploys
+extensions, reads personal SSH inventories or runs `./check agent-config live`.
+
 | Command | Scope |
 | --- | --- |
 | `./check` | Repository and component checks for the current platform |
@@ -628,8 +649,8 @@ using their package instructions.
 | `./check ghostty` | Ghostty configuration |
 | `./check frpp` | macOS frp-panel client launcher and plist installation |
 | `./check chrome-icon` | Chrome icon installer and plist files |
-| `./check tools` | Personal command links, entry points, and CC Switch pairing and recovery tests |
-| `./check raycast network-control` | One extension's build, tests, and lint |
+| `./check tools` | Personal commands, tmux target resolution, CC Switch pairing and recovery |
+| `./check raycast network-control` | One extension's build, types, tests, and lint |
 | `./check raycast` | All extensions |
 
 Component checks cover scoped syntax and whitespace, plus links for Stow packages. SketchyBar accepts any existing `*_test.sh` stem, such as

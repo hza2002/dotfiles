@@ -1,0 +1,86 @@
+name: Check
+
+on:
+  push:
+    branches: [main, wmu]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whitespace in the submitted changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE_SHA" ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git diff --check "$BASE_SHA" HEAD
+          else
+            git show --check --format= HEAD
+          fi
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison build-essential libevent-dev libncurses-dev jq luajit ripgrep stow zsh
+      - name: Build tmux 3.8a for the copy-mode tests
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --silent --show-error --retry 3 -o tmux.tar.gz \
+            https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
+          echo "fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9  tmux.tar.gz" | sha256sum -c -
+          tar -xf tmux.tar.gz
+          cd tmux-3.8a
+          ./configure --quiet
+          make -s -j2
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: ./check
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: brew install stow tmux ripgrep jq
+      - run: ./check zsh
+      - run: ./check tools
+      - run: ./check frpp
+      - run: ./check chrome-icon
+      - run: ./check sketchybar caffeinate_time
+      - run: ./check sketchybar yabai
+
+  raycast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends jq ripgrep
+          for manifest in raycast/extensions/*/package.json; do
+            (cd "${manifest%/*}" && npm ci --ignore-scripts --no-audit --no-fund)
+          done
+      - run: ./check raycast
