@@ -19,9 +19,6 @@ return {
       end, clangd.cmd or { "clangd" })
       table.insert(clangd.cmd, "--fallback-style=Google")
       opts.servers.clangd = clangd
-
-      -- flutter-tools owns dartls and its FVM-aware startup.
-      opts.servers.dartls = { enabled = false }
     end,
   },
 

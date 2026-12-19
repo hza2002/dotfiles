@@ -1,10 +1,21 @@
--- Dart/Flutter development with FVM-managed SDKs.
--- flutter-tools owns dartls; its official `fvm` integration resolves .fvm from Neovim's cwd.
+-- config.lazy gates this plugin and its nested overrides on a Flutter SDK.
 return {
   {
     "nvim-flutter/flutter-tools.nvim",
     ft = "dart",
     dependencies = { "nvim-lua/plenary.nvim" },
+    specs = {
+      -- Standalone Dart keeps LazyVim's dartls. Flutter uses the SDK selected by flutter-tools.
+      { "neovim/nvim-lspconfig", opts = { servers = { dartls = { enabled = false } } } },
+      {
+        "stevearc/conform.nvim",
+        opts = {
+          formatters_by_ft = {
+            dart = { "dart_format", lsp_format = "prefer" },
+          },
+        },
+      },
+    },
     init = function()
       vim.api.nvim_create_autocmd("LspAttach", {
         group = vim.api.nvim_create_augroup("user_flutter_document_color", { clear = true }),
@@ -31,16 +42,6 @@ return {
       },
       widget_guides = { enabled = true },
       dev_log = { enabled = true, open_cmd = "tabedit" },
-    },
-  },
-
-  -- Prefer formatting through the FVM-backed dartls, with `dart format` as fallback.
-  {
-    "stevearc/conform.nvim",
-    opts = {
-      formatters_by_ft = {
-        dart = { "dart_format", lsp_format = "prefer" },
-      },
     },
   },
 }

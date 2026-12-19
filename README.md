@@ -338,6 +338,12 @@ inside Neovim. Editor operations can write through the Stow links, so review
 changes to `lazy-lock.json` and `lazyvim.json` before committing them.
 [lazy.nvim lockfile](https://lazy.folke.io/usage/lockfile)
 
+Standalone Neovim enables Dart support if it finds Dart or Flutter at
+startup. Flutter Tools manages the language server when Flutter is available.
+For FVM, start Neovim inside the project so it can resolve
+`.fvm/flutter_sdk/bin/flutter`. Restart Neovim after installing the SDK.
+The macOS input method plugin requires `macism` on PATH.
+
 Standalone Neovim uses Yazi to browse directories when both `yazi` and `ya`
 are available. If either command is missing, `nvim <directory>`,
 `<leader>e`, and `<leader>E` open Neo-tree. From a file buffer,

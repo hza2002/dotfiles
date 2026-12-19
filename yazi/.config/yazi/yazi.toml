@@ -23,11 +23,6 @@ prepend_fetchers = [
 ]
 
 prepend_previewers = [
-	# Archive previewer
-	{ mime = "application/*zip",            run = "ouch" },
-	{ mime = "application/x-tar",           run = "ouch" },
-	{ mime = "application/x-bzip2",         run = "ouch" },
-	{ mime = "application/x-7z-compressed", run = "ouch" },
-	{ mime = "application/x-rar",           run = "ouch" },
-	{ mime = "application/x-xz",            run = "ouch" },
+	# Archive previewer, limited to the formats `ouch` can list
+	{ mime = "application/{*zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma}", run = "ouch" },
 ]

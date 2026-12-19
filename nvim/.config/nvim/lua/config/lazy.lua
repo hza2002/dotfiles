@@ -17,12 +17,20 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+-- Match flutter-tools' FVM lookup from Neovim's starting directory.
+local fvm = vim.fs.find(".fvm", { upward = true, type = "directory" })[1]
+local flutter = vim.fn.executable("flutter") == 1
+  or (fvm ~= nil and vim.fn.executable(fvm .. "/flutter_sdk/bin/flutter") == 1)
+local dart = flutter or vim.fn.executable("dart") == 1
+
 require("lazy").setup({
   spec = {
     -- add LazyVim and import its plugins
     { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    { import = "lazyvim.plugins.extras.lang.dart", cond = not vim.g.vscode and dart },
     -- import/override with your plugins
     { import = "plugins" },
+    { "nvim-flutter/flutter-tools.nvim", cond = not vim.g.vscode and flutter },
   },
   defaults = {
     -- By default, only LazyVim plugins will be lazy-loaded. Your custom plugins will load during startup.

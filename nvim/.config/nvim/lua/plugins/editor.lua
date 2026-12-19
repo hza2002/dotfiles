@@ -3,7 +3,7 @@ return {
   -- Auto-switch macOS input method back to ABC on leaving insert mode.
   {
     "keaising/im-select.nvim",
-    enabled = vim.fn.has("macunix") == 1,
+    cond = vim.fn.has("macunix") == 1 and vim.fn.executable("macism") == 1,
     vscode = true,
     event = "InsertEnter",
     opts = {
