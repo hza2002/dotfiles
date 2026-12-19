@@ -419,12 +419,17 @@ Apply later configuration changes with
 `brew services restart borders` rather than executing `yabairc` directly, which
 would append duplicate rules and signals to the running process.
 
+Yabai reserves 32 points and sends focus events only when both the
+SketchyBar executable and configuration are present. Restart Yabai after
+adding or removing SketchyBar.
+
 ## SketchyBar
 
 The SketchyBar package is a macOS-only desktop module built around the configured
 Yabai module and SketchyBar. Read the files under
 [`sketchybar/.config/sketchybar`](sketchybar/.config/sketchybar) for its current
-behavior.
+behavior. Its startup script attempts to disable the standard macOS volume
+overlay for the current login session.
 
 Deployment requires Xcode Command Line Tools; the Homebrew formulas
 `felixkratz/formulae/sketchybar`, `jq`, `switchaudio-osx`, and `fastfetch`; and

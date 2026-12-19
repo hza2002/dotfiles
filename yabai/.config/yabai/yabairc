@@ -86,15 +86,14 @@ forbidden_app=(
 )
 
 # ===== Status bar =============================
-# Match SketchyBar's 32pt height; space padding owns the outer gutter.
-yabai -m config external_bar all:32:0
-
-# ===== Signals ================================
-# SketchyBar tracks app windows natively. Yabai only needs to report state that
-# SketchyBar does not know about: floating, zoom and stack state.
-yabai -m signal --add label=sketchybar_window_focus \
-  event=window_focused \
-  action='sketchybar --trigger window_focus'
+# Login services can start in either order, so check the binary and config.
+if command -v sketchybar >/dev/null 2>&1 \
+    && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/sketchybar/sketchybarrc" ]; then
+  yabai -m config external_bar all:32:0
+  yabai -m signal --add label=sketchybar_window_focus \
+    event=window_focused \
+    action='sketchybar --trigger window_focus'
+fi
 
 # THIS IS VERY IMPORTANT
 # It ensures that when I restart yabai, all the rules (including the manage=off rules)

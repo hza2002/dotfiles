@@ -306,7 +306,14 @@ observe_process() {
     return 1
   fi
 
-  if ! run_capture 1 "$tmp" /usr/bin/env LC_ALL=C /bin/ps -ww -p "$wanted_pid" \
+  # ps formats lstart in the current timezone. Tag new identities in UTC so
+  # travel cannot orphan a live assertion. Untagged records used local time.
+  local prefix=""
+  local -a ps_env=(LC_ALL=C)
+  case "$wanted_start" in
+    ""|"UTC "*) ps_env+=(TZ=UTC0); prefix="UTC " ;;
+  esac
+  if ! run_capture 1 "$tmp" /usr/bin/env "${ps_env[@]}" /bin/ps -ww -p "$wanted_pid" \
       -o pid= -o lstart= -o command=; then
     if /bin/kill -0 "$wanted_pid" 2>/dev/null; then
       OBS_STATUS="indeterminate"
@@ -323,7 +330,7 @@ observe_process() {
 $line
 EOF
   case "$opid" in ''|*[!0-9]*) OBS_STATUS="indeterminate"; return 0 ;; esac
-  OBS_START="$dow $mon $day $tm $year"
+  OBS_START="$prefix$dow $mon $day $tm $year"
   OBS_ARGV="$command"
   if [ "$opid" != "$wanted_pid" ] || [ "$OBS_START" != "$wanted_start" ] \
       || [ "$OBS_ARGV" != "$wanted_argv" ]; then
@@ -421,7 +428,7 @@ migrate_legacy() {
     return 1
   fi
 
-  observe_process "$legacy_pid" "" "" || { exec 7>&-; return 1; }
+  observe_process "$legacy_pid" "$legacy_start" "" || { exec 7>&-; return 1; }
   case "$OBS_STATUS" in
     absent) safe_remove "$LEGACY_STATE_FILE"; exec 7>&-; return ;;
     indeterminate) exec 7>&-; return 1 ;;
@@ -1213,7 +1220,8 @@ parse_duration() {
 # a DST fold. A spring-gap time has no round-tripping candidate and is rejected.
 resolve_wall_target() {
   local date_part="$1" hhmm="$2" threshold="$3" base candidate formatted best="" delta
-  base=$(/bin/date -j -f '%Y-%m-%d %H:%M' "$date_part $hhmm" +%s 2>/dev/null) || return 1
+  # BSD date keeps the current second when the input omits it.
+  base=$(/bin/date -j -f '%Y-%m-%d %H:%M:%S' "$date_part $hhmm:00" +%s 2>/dev/null) || return 1
   for delta in -7200 -3600 -1800 0 1800 3600 7200; do
     candidate=$((base + delta))
     formatted=$(/bin/date -r "$candidate" '+%Y-%m-%d %H:%M') || continue
@@ -1325,6 +1333,11 @@ case "${1:-render}" in
     ;;
   custom) custom ;;
   __recover__) recover ;;
+  __observe-start)
+    [ "$TEST_MODE" -eq 1 ] || exit 0
+    observe_process "$2" "${3:-}" "" || exit 1
+    printf '%s\n' "$OBS_START"
+    ;;
   __resolve-wall)
     [ "$TEST_MODE" -eq 1 ] || exit 0
     resolve_wall_target "${2:-}" "${3:-}" "${4:-0}"
