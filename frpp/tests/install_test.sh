@@ -26,23 +26,23 @@ envfile="$HOME/.config/frpp/client.env"
 echo TEST_FRPP=loaded > "$envfile"
 chmod 644 "$envfile"
 if "$installer" 2>/dev/null; then exit 1; fi
-[[ ! -e "$plist" ]]
+[[ ! -e "$plist" ]] || exit 1
 chmod 600 "$envfile"
 "$installer"
 "$installer"
 plutil -lint "$plist"
-[[ $(plutil -extract ProgramArguments raw "$plist") == 2 ]]
-[[ $(plutil -extract ProgramArguments.0 raw "$plist") == /bin/bash ]]
-[[ $(plutil -extract ProgramArguments.1 raw "$plist") == "$HOME/.config/frpp/run.sh" ]]
-[[ $(plutil -extract Label raw "$plist") == com.ghot.frpp ]]
-[[ $(plutil -extract KeepAlive raw "$plist") == true ]]
-[[ $(plutil -extract RunAtLoad raw "$plist") == true ]]
+[[ $(plutil -extract ProgramArguments raw "$plist") == 2 ]] || exit 1
+[[ $(plutil -extract ProgramArguments.0 raw "$plist") == /bin/bash ]] || exit 1
+[[ $(plutil -extract ProgramArguments.1 raw "$plist") == "$HOME/.config/frpp/run.sh" ]] || exit 1
+[[ $(plutil -extract Label raw "$plist") == com.ghot.frpp ]] || exit 1
+[[ $(plutil -extract KeepAlive raw "$plist") == true ]] || exit 1
+[[ $(plutil -extract RunAtLoad raw "$plist") == true ]] || exit 1
 logs="$HOME/Library/Logs/frpp"
-[[ $(stat -f %Lp "$logs") == 700 ]]
+[[ $(stat -f %Lp "$logs") == 700 ]] || exit 1
 /bin/bash "$(plutil -extract ProgramArguments.1 raw "$plist")"
 for i in {1..50}; do
-  [[ -s "$logs/frpp.log" ]] && break
+  grep -Fq '[client/rpc.go:13]' "$logs/frpp.log" 2>/dev/null && break
   sleep 0.05
 done
-[[ $(stat -f %Lp "$logs/frpp.log") == 600 ]]
-[[ $(cat "$logs/frpp.log") == $'2026-01-01 01:00:00 pull client config success\n2026-01-01 01:00:01 [warn] [client/rpc.go:13]'  ]]
+[[ $(stat -f %Lp "$logs/frpp.log") == 600 ]] || exit 1
+[[ $(cat "$logs/frpp.log") == $'2026-01-01 01:00:00 pull client config success\n2026-01-01 01:00:01 [warn] [client/rpc.go:13]' ]] || exit 1
