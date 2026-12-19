@@ -94,10 +94,10 @@ test("SSH target formatting includes the user and brackets IPv6", async () => {
   assert.equal(
     formatSshTarget({
       user: "ubuntu",
-      hostname: "oracle.example.org",
+      hostname: "webbox.example.org",
       port: 22,
     }),
-    "ubuntu@oracle.example.org:22",
+    "ubuntu@webbox.example.org:22",
   );
   assert.equal(
     formatSshTarget({ user: "deploy", hostname: "2001:db8::1", port: 2222 }),

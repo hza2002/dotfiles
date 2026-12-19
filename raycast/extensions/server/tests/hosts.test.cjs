@@ -7,10 +7,10 @@ function resolved(target, options = new Map()) {
 
 const RESOLVED = new Map([
   [
-    "oracle",
+    "webbox",
     resolved(
-      { user: "ubuntu", hostname: "oracle.example.org", port: 22 },
-      new Map([["identityfile", ["~/.ssh/oracle"]]]),
+      { user: "ubuntu", hostname: "webbox.example.org", port: 22 },
+      new Map([["identityfile", ["~/.ssh/webbox"]]]),
     ),
   ],
   ["192.0.2.10", resolved({ user: "ubuntu", hostname: "192.0.2.10", port: 22 })],
@@ -33,7 +33,7 @@ function overlay(overrides = {}) {
 test("hosts follow recency and keep configuration order for the rest", async () => {
   const { buildHosts } = await import("../src/hosts.ts");
   const hosts = buildHosts(
-    entries("oracle", "192.0.2.10", "github", "github.com", "labbox"),
+    entries("webbox", "192.0.2.10", "github", "github.com", "labbox"),
     RESOLVED,
     new Map([["labbox", 500]]),
     overlay(),
@@ -41,23 +41,23 @@ test("hosts follow recency and keep configuration order for the rest", async () 
 
   assert.deepEqual(
     hosts.map((host) => host.alias),
-    ["labbox", "oracle", "192.0.2.10"],
+    ["labbox", "webbox", "192.0.2.10"],
   );
   assert.deepEqual(hosts[1].target, {
     user: "ubuntu",
-    hostname: "oracle.example.org",
+    hostname: "webbox.example.org",
     port: 22,
   });
   assert.equal(hosts[0].lastConnectedAt, 500);
-  assert.equal(hosts[1].title, "oracle");
+  assert.equal(hosts[1].title, "webbox");
   assert.equal(hosts[1].tmuxSession, "main");
-  assert.deepEqual(hosts[1].sshOptions.get("identityfile"), ["~/.ssh/oracle"]);
+  assert.deepEqual(hosts[1].sshOptions.get("identityfile"), ["~/.ssh/webbox"]);
 });
 
 test("ssh config notes travel with their host", async () => {
   const { buildHosts } = await import("../src/hosts.ts");
   const hosts = buildHosts(
-    [{ alias: "oracle", note: "生产机" }, { alias: "labbox" }],
+    [{ alias: "webbox", note: "生产机" }, { alias: "labbox" }],
     RESOLVED,
     new Map(),
     overlay(),
@@ -73,7 +73,7 @@ test("ssh config notes travel with their host", async () => {
 test("git-only hosts stay hidden unless the overlay includes them", async () => {
   const { buildHosts } = await import("../src/hosts.ts");
   const hidden = buildHosts(
-    entries("oracle", "github", "github.com", "labbox"),
+    entries("webbox", "github", "github.com", "labbox"),
     RESOLVED,
     new Map(),
     overlay(),
@@ -84,7 +84,7 @@ test("git-only hosts stay hidden unless the overlay includes them", async () => 
   );
 
   const shown = buildHosts(
-    entries("oracle", "github", "github.com", "labbox"),
+    entries("webbox", "github", "github.com", "labbox"),
     RESOLVED,
     new Map(),
     overlay({ include: ["github"] }),
@@ -173,7 +173,7 @@ test("aliases keep distinct SSH routes and tmux sessions for a shared target", a
 test("excluded aliases never appear and unresolved aliases are skipped", async () => {
   const { buildHosts } = await import("../src/hosts.ts");
   const hosts = buildHosts(
-    entries("oracle", "labbox", "ghost"),
+    entries("webbox", "labbox", "ghost"),
     RESOLVED,
     new Map(),
     overlay({ exclude: ["labbox"] }),
@@ -181,7 +181,7 @@ test("excluded aliases never appear and unresolved aliases are skipped", async (
 
   assert.deepEqual(
     hosts.map((host) => host.alias),
-    ["oracle"],
+    ["webbox"],
   );
 });
 
@@ -225,16 +225,16 @@ test("history credits explicit aliases and only unambiguous bare hostnames", asy
 test("the overlay renames hosts and picks their tmux session", async () => {
   const { buildHosts } = await import("../src/hosts.ts");
   const hosts = buildHosts(
-    entries("oracle"),
+    entries("webbox"),
     RESOLVED,
     new Map(),
     overlay({
-      hosts: { oracle: { title: "Oracle Cloud", tmuxSession: "work" } },
+      hosts: { webbox: { title: "Web Server", tmuxSession: "work" } },
     }),
   );
 
-  assert.equal(hosts[0].title, "Oracle Cloud");
-  assert.equal(hosts[0].alias, "oracle");
+  assert.equal(hosts[0].title, "Web Server");
+  assert.equal(hosts[0].alias, "webbox");
   assert.equal(hosts[0].tmuxSession, "work");
 });
 

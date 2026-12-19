@@ -49,16 +49,33 @@ export type SshConfigEntry =
   | { kind: "alias"; alias: string; note?: string }
   | { kind: "include"; value: string };
 
-function splitComment(line: string): { code: string; comment: string } {
-  const match = /(^|\s)#/.exec(line);
-  if (match === null) return { code: line, comment: "" };
-
-  const hash = match.index + match[1].length;
-  return { code: line.slice(0, hash), comment: line.slice(hash + 1).trim() };
-}
-
-function splitTokens(line: string): string[] {
-  return line.split(/[\s=]+/).filter((token) => token !== "");
+// Only tokenize Host and Include. A hash starts a comment between arguments,
+// never inside a quoted path. Ignore incomplete lines while the file is edited.
+function splitArguments(text: string) {
+  const values: string[] = [];
+  let quote = "";
+  let value = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\\" && /[\s"'\\]/.test(text[i + 1] ?? "")) {
+      value += text[++i];
+    } else if (quote) {
+      if (char === quote) quote = "";
+      else value += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === "#" && !value) {
+      return { values, comment: text.slice(i + 1).trim() };
+    } else if (/\s/.test(char)) {
+      if (value) values.push(value);
+      value = "";
+    } else {
+      value += char;
+    }
+  }
+  if (quote) return { values: [], comment: "" };
+  if (value) values.push(value);
+  return { values, comment: "" };
 }
 
 /** A comment block only counts when it sits directly above the `Host` line. */
@@ -83,17 +100,18 @@ export function parseSshConfig(text: string): SshConfigEntry[] {
   let pending: string[] = [];
 
   for (const rawLine of text.split("\n")) {
-    const { code, comment } = splitComment(rawLine);
-    const line = code.trim();
-
-    if (line === "") {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      const comment = line.slice(1).trim();
       pending =
         comment === "" || DIVIDER.test(comment) ? [] : [...pending, comment];
       continue;
     }
 
-    const [keyword, ...values] = splitTokens(line);
-    if (keyword?.toLowerCase() === "host") {
+    const keyword = line.split(/[\s=]/, 1)[0].toLowerCase();
+    const args = line.slice(keyword.length).replace(/^\s*=?\s*/, "");
+    if (keyword === "host") {
+      const { values, comment } = splitArguments(args);
       collecting = true;
       const note = comment !== "" ? noteFrom([comment]) : noteFrom(pending);
       for (const value of values) {
@@ -104,9 +122,10 @@ export function parseSshConfig(text: string): SshConfigEntry[] {
             : { kind: "alias", alias: value, note },
         );
       }
-    } else if (keyword?.toLowerCase() === "match") {
+    } else if (keyword === "match") {
       collecting = false;
-    } else if (keyword?.toLowerCase() === "include" && collecting) {
+    } else if (keyword === "include" && collecting) {
+      const { values } = splitArguments(args);
       for (const value of values) entries.push({ kind: "include", value });
     }
 

@@ -4,9 +4,9 @@ const test = require("node:test");
 test("extended history entries carry their timestamps", async () => {
   const { parseHistory } = await import("../src/recency.ts");
   assert.deepEqual(
-    parseHistory(": 1700000000:0;ssh oracle\n: 1700000060:0;ls\n"),
+    parseHistory(": 1700000000:0;ssh webbox\n: 1700000060:0;ls\n"),
     [
-      { at: 1700000000000, command: "ssh oracle" },
+      { at: 1700000000000, command: "ssh webbox" },
       { at: 1700000060000, command: "ls" },
     ],
   );
@@ -14,7 +14,7 @@ test("extended history entries carry their timestamps", async () => {
 
 test("history without timestamps contributes nothing", async () => {
   const { parseHistory } = await import("../src/recency.ts");
-  assert.deepEqual(parseHistory("ssh oracle\n: 1700000000:0;ssh labbox\n"), [
+  assert.deepEqual(parseHistory("ssh webbox\n: 1700000000:0;ssh labbox\n"), [
     { at: 1700000000000, command: "ssh labbox" },
   ]);
 });
@@ -22,20 +22,20 @@ test("history without timestamps contributes nothing", async () => {
 test("the first positional argument is the connection target", async () => {
   const { sshTargetOf } = await import("../src/recency.ts");
   const commands = [
-    ["ssh oracle", "oracle"],
-    ["ssh -v oracle", "oracle"],
+    ["ssh webbox", "webbox"],
+    ["ssh -v webbox", "webbox"],
     ["ssh -p 2222 dev@host.example.com", "host.example.com"],
-    ["ssh -oProxyCommand=nc%h%p oracle", "oracle"],
+    ["ssh -oProxyCommand=nc%h%p webbox", "webbox"],
     [
-      "ssh -i ~/.ssh/oracle -o IdentitiesOnly=yes ubuntu@203.0.113.42",
+      "ssh -i ~/.ssh/webbox -o IdentitiesOnly=yes ubuntu@203.0.113.42",
       "203.0.113.42",
     ],
-    ["ssh -- oracle true", "oracle"],
-    ["ssh oracle 'exec tmux new-session -A -s main'", "oracle"],
-    ["mosh oracle", "oracle"],
-    ["sftp -P 2222 oracle", "oracle"],
-    ["sftp -p oracle", "oracle"],
-    ["/usr/bin/ssh oracle", "oracle"],
+    ["ssh -- webbox true", "webbox"],
+    ["ssh webbox 'exec tmux new-session -A -s main'", "webbox"],
+    ["mosh webbox", "webbox"],
+    ["sftp -P 2222 webbox", "webbox"],
+    ["sftp -p webbox", "webbox"],
+    ["/usr/bin/ssh webbox", "webbox"],
   ];
 
   for (const [command, expected] of commands) {
@@ -49,7 +49,7 @@ test("commands that are not remote sessions have no target", async () => {
     "ssh-keygen -R api.example.org",
     "ssh-copy-id -i key.pub dev@192.0.2.10",
     "ssh-add --apple-use-keychain ~/.ssh/id_ed25519",
-    "scp report.pdf oracle:/tmp",
+    "scp report.pdf webbox:/tmp",
     "ssh",
     "ssh -v",
   ];
@@ -62,19 +62,19 @@ test("commands that are not remote sessions have no target", async () => {
 test("the newest matching entry wins and hostnames match their alias", async () => {
   const { lastConnectedFromHistory } = await import("../src/recency.ts");
   const entries = [
-    { at: 1000, command: "ssh oracle" },
-    { at: 5000, command: "ssh -v oracle" },
-    { at: 3000, command: "ssh oracle.example.org" },
+    { at: 1000, command: "ssh webbox" },
+    { at: 5000, command: "ssh -v webbox" },
+    { at: 3000, command: "ssh webbox.example.org" },
     { at: 9000, command: "ssh retired-host" },
   ];
 
   assert.deepEqual(
     [
       ...lastConnectedFromHistory(entries, [
-        { alias: "oracle", hostname: "oracle.example.org" },
+        { alias: "webbox", hostname: "webbox.example.org" },
       ]),
     ],
-    [["oracle", 5000]],
+    [["webbox", 5000]],
   );
 });
 

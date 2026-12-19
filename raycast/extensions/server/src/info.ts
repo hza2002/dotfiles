@@ -5,7 +5,7 @@ import {
   type AddressRecord,
   type GeoRecord,
 } from "./cache.ts";
-import { isPrivateAddress, lookupGeo } from "./geo.ts";
+import { canGeolocate, isPrivateAddress, lookupGeo } from "./geo.ts";
 import { isLiteralAddress, isLocalName, resolveAddresses } from "./probe.ts";
 import {
   ADDRESS_CACHE_KEY,
@@ -25,8 +25,12 @@ function cachedAddresses(host: Host, cache: Record<string, AddressRecord>) {
 }
 
 function buildInfo(addresses: string[], geo: GeoInfo | undefined): HostInfo {
-  const isPrivate = addresses.length > 0 && isPrivateAddress(addresses[0]);
-  return { addresses, private: isPrivate, geo: isPrivate ? undefined : geo };
+  const address = addresses[0];
+  return {
+    addresses,
+    private: address !== undefined && isPrivateAddress(address),
+    geo: address && canGeolocate(address) ? geo : undefined,
+  };
 }
 
 async function readCaches(): Promise<
@@ -89,20 +93,19 @@ export async function refreshInfo(
       }
 
       const address = known[0];
-      const isPrivate = isPrivateAddress(address);
-      let location = isPrivate ? undefined : usableGeo(geo[address]);
-      if (!isPrivate && (location === undefined || force)) {
+      const info = buildInfo(known, usableGeo(geo[address]));
+      if (info.geo === undefined || force) {
         const looked = await lookupGeo(address).catch((error: unknown) => {
           console.error(`Failed to locate ${address}:`, error);
           return undefined;
         });
         if (looked !== undefined) {
           newGeo[address] = { ...looked, at: Date.now() };
-          location = looked;
+          info.geo = looked;
         }
       }
 
-      infos.set(host.alias, buildInfo(known, location));
+      infos.set(host.alias, info);
     }),
   );
 

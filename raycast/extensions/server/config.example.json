@@ -9,8 +9,8 @@
   "exclude": ["203.0.113.42"],
   "include": ["github"],
   "hosts": {
-    "oracle": {
-      "title": "Oracle Cloud",
+    "webbox": {
+      "title": "Web Server",
       "tmuxSession": "main"
     }
   }

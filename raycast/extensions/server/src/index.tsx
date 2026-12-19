@@ -4,6 +4,7 @@ import {
   closeMainWindow,
   Detail,
   Icon,
+  Keyboard,
   List,
   showToast,
   Toast,
@@ -415,7 +416,7 @@ function ServerList({
                 />
                 <Action
                   title="Refresh SSH Routes and Location"
-                  shortcut={{ modifiers: ["cmd"], key: "r" }}
+                  shortcut={Keyboard.Shortcut.Common.Refresh}
                   icon={Icon.Globe}
                   onAction={() => reload(host.alias, search)}
                 />
@@ -473,7 +474,7 @@ function ServerList({
                 title="Retry SSH Configuration"
                 icon={Icon.ArrowClockwise}
                 onAction={() => reload(alias, search)}
-                shortcut={{ modifiers: ["cmd"], key: "r" }}
+                shortcut={Keyboard.Shortcut.Common.Refresh}
               />
               <Action.Open title="Open SSH Config" target={SSH_CONFIG_PATH} />
             </ActionPanel>

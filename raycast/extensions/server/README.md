@@ -3,7 +3,9 @@
 Personal Raycast extension for opening SSH hosts in Ghostty. Hosts are
 discovered from `~/.ssh/config` on every launch: literal `Host` patterns become
 list entries, wildcard and `Match` blocks are ignored, and `Include` files are
-followed in place. There is no inventory to maintain.
+followed in place. Quote paths that contain spaces, for example
+`Include "work hosts/*.conf"`. Quoted host patterns are unquoted before
+passing them to OpenSSH. There is no inventory to maintain.
 
 Fast results appear while slow aliases are pending. Failed aliases show an
 error with a retry action. Each alias is resolved with `ssh -G`, so the list shows the effective
@@ -81,7 +83,9 @@ Loopback addresses describe the local endpoint, which may be a tunnel.
 Other names use Cloudflare DNS-over-HTTPS. Raycast caches addresses for one
 hour by effective hostname and address family, and ipwho.is locations for
 thirty days by IP.
-Private and loopback addresses skip geolocation. Use `Refresh SSH Routes and
+Geolocation excludes local, loopback, documentation and reserved addresses.
+It also skips scoped and IPv4-mapped IPv6 addresses, even on manual refresh.
+The same rules apply to previously cached locations. Use `Refresh SSH Routes and
 Location` (Command-R) to reload SSH configuration, re-evaluate routes and
 refresh the selected host's address and location after a network change.
 

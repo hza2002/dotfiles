@@ -464,17 +464,17 @@ upstream revision and MIT notice in its file header.
 ## Raycast
 
 Raycast extensions are maintained as source under [`raycast/extensions`](raycast/extensions).
-Each extension is bundled with `npm run build` before its tests and lint checks;
-the generated bundle and typings are local runtime output and are not tracked.
+Each extension is bundled with `npm run build` before type checking, tests and lint.
+The generated bundle and typings are local runtime output and are not tracked.
 The Server extension discovers hosts from `~/.ssh/config`, orders them by most
 recent use, and opens the selected host in Ghostty, attaching to a tmux session
 where the remote has one. Opening gives the window a space of its own through
 yabai — the focused one when it is still empty, otherwise a new one directly
 right of it. Comments above a `Host` line annotate the row.
 Recent use comes from `~/.zsh_history` and the extension's own Raycast storage.
-Public addresses and country flags come from Cloudflare DNS-over-HTTPS and
-ipwho.is, looked up when a host is selected and cached in Raycast storage for
-an hour.
+When a host is selected, public DNS results from Cloudflare are cached for an
+hour. Eligible public IP addresses can be sent to ipwho.is for geolocation.
+Those results are cached for 30 days. See the [Server lookup rules](raycast/extensions/server/README.md).
 The optional overlay at `~/.config/server/config.json` only excludes or renames
 hosts and selects their tmux session. Host addresses, users, ports, and keys
 remain in `~/.ssh/config` and are not owned by this repository.

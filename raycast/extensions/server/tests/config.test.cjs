@@ -24,12 +24,12 @@ test("host overrides keep only the fields they provide", async () => {
   const { OverlayError, parseOverlay } = await import("../src/config.ts");
   assert.deepEqual(
     parseOverlay({
-      hosts: { oracle: { title: "Oracle Cloud" }, labbox: { tmuxSession: "wsl" } },
+      hosts: { webbox: { title: "Web Server" }, labbox: { tmuxSession: "dev" } },
     }).hosts,
-    { oracle: { title: "Oracle Cloud" }, labbox: { tmuxSession: "wsl" } },
+    { webbox: { title: "Web Server" }, labbox: { tmuxSession: "dev" } },
   );
-  assert.throws(() => parseOverlay({ hosts: { oracle: { title: "" } } }), OverlayError);
-  assert.throws(() => parseOverlay({ hosts: { oracle: "Oracle" } }), OverlayError);
+  assert.throws(() => parseOverlay({ hosts: { webbox: { title: "" } } }), OverlayError);
+  assert.throws(() => parseOverlay({ hosts: { webbox: "Webbox" } }), OverlayError);
 });
 
 test("a missing or empty overlay file is not an error", async () => {

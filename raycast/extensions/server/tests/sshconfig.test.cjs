@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mkdtemp, writeFile } = require("node:fs/promises");
+const { mkdtemp, rm, writeFile } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 
@@ -17,14 +17,14 @@ test("host lines yield aliases and wildcard patterns are ignored", async () => {
         "Host *",
         "  ServerAliveInterval 300",
         "",
-        "Host oracle   # cloud box",
-        "  HostName oracle.example.org",
+        "Host webbox   # cloud box",
+        "  HostName webbox.example.org",
       ].join("\n"),
     ),
     [
       { kind: "alias", alias: "github", note: "github over 443" },
       { kind: "alias", alias: "github.com", note: "github over 443" },
-      { kind: "alias", alias: "oracle", note: "cloud box" },
+      { kind: "alias", alias: "webbox", note: "cloud box" },
     ],
   );
 });
@@ -75,8 +75,8 @@ test("commented-out directives never become notes", async () => {
   assert.deepEqual(
     parseSshConfig(
       [
-        "# Host git-4paradigm git.montecarl0.cn",
-        "#   HostName git.montecarl0.cn",
+        "# Host git-team git.example.org",
+        "#   HostName git.example.org",
         "#   Port 2222",
         "Host gitlab",
         "  HostName gitlab.example.com",
@@ -89,17 +89,13 @@ test("commented-out directives never become notes", async () => {
 test("multi-line note blocks are joined and trimmed", async () => {
   const { parseSshConfig } = await import("../src/sshconfig.ts");
   const [entry] = parseSshConfig(
-    [
-      "# Oracle Cloud us-phoenix-1",
-      "#   跑 sub2api 和备份   ",
-      "Host oracle",
-    ].join("\n"),
+    ["# Staging environment", "#   用于集成测试   ", "Host staging"].join("\n"),
   );
 
   assert.deepEqual(entry, {
     kind: "alias",
-    alias: "oracle",
-    note: "Oracle Cloud us-phoenix-1 · 跑 sub2api 和备份",
+    alias: "staging",
+    note: "Staging environment · 用于集成测试",
   });
 });
 
@@ -124,16 +120,42 @@ test("include directives keep their position", async () => {
   );
 });
 
-test("aliases load from included files in place and deduplicate", async () => {
+test("quoted arguments keep spaces, hashes and equals signs", async () => {
+  const { parseSshConfig } = await import("../src/sshconfig.ts");
+  assert.deepEqual(
+    parseSshConfig(
+      [
+        'Host = "alpha" "team box" "*.invalid" # two hosts',
+        'Include "work #1/a=b.conf" "more hosts/*.conf" # hidden.conf',
+        'Include "unterminated path',
+        'Host "broken',
+        "Host beta",
+      ].join("\n"),
+    ),
+    [
+      { kind: "alias", alias: "alpha", note: "two hosts" },
+      { kind: "alias", alias: "team box", note: "two hosts" },
+      { kind: "include", value: "work #1/a=b.conf" },
+      { kind: "include", value: "more hosts/*.conf" },
+      { kind: "alias", alias: "beta" },
+    ],
+  );
+});
+
+test("aliases load from quoted include paths in place and deduplicate", async (t) => {
   const { loadSshHosts } = await import("../src/sshconfig.ts");
   const directory = await mkdtemp(join(tmpdir(), "sshconfig-"));
-  const included = join(directory, "extra.conf");
-  await writeFile(included, "# deploy target\nHost included\n  User deploy\n");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const included = join(directory, "work #1=extra.conf");
+  await writeFile(
+    included,
+    '# deploy target\nHost "included"\n  User deploy\n',
+  );
 
   const config = join(directory, "config");
   await writeFile(
     config,
-    ["Host first", `Include ${included}`, "Host second", "Host first"].join(
+    ["Host first", `Include="${included}"`, "Host second", "Host first"].join(
       "\n",
     ),
   );
@@ -145,14 +167,15 @@ test("aliases load from included files in place and deduplicate", async () => {
   ]);
 });
 
-test("wildcard includes load every match and a missing file yields nothing", async () => {
+test("wildcard includes load every match and a missing file yields nothing", async (t) => {
   const { loadSshHosts } = await import("../src/sshconfig.ts");
-  const directory = await mkdtemp(join(tmpdir(), "sshconfig-"));
+  const directory = await mkdtemp(join(tmpdir(), "ssh config-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   await writeFile(join(directory, "a.conf"), "Host alpha\n");
   await writeFile(join(directory, "b.conf"), "Host beta\n");
 
   const config = join(directory, "config");
-  await writeFile(config, `Include ${directory}/*.conf\n`);
+  await writeFile(config, `Include "${directory}/*.conf"\n`);
 
   assert.deepEqual(await loadSshHosts(config), [
     { alias: "alpha" },
