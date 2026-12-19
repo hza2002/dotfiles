@@ -6,6 +6,12 @@ The extension reads its private inventory from `~/.config/service/config.json`.
 That file owns machine-specific URLs and paths and must not be committed to this
 public repository. Use `services.example.json` as the schema reference.
 
+Set `healthUrl` to an endpoint that returns HTTP 2xx directly when ready.
+The check reports redirects as HTTP errors, including redirects to sign-in
+pages. Start and restart wait for a direct 2xx response.
+Without `healthUrl`, the check follows redirects from `url` and accepts a
+final 2xx or 3xx response.
+
 Service definitions stay in memory for the current command. Each start, stop
 or restart re-reads the file and checks that the selected service is unchanged.
 When a restart uses separate stop and start commands, the second check happens

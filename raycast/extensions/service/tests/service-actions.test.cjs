@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
 const { readFileSync } = require("node:fs");
+const { createServer } = require("node:http");
 const test = require("node:test");
 
 test("service actions follow the health-state policy", async () => {
@@ -42,6 +44,49 @@ test("service actions acquire a synchronous per-service lock", () => {
     finallyBlock >= 0 && release > finallyBlock,
     "the lock must be released in finally",
   );
+});
+
+test("only ordinary page checks follow redirects to a login page", async (t) => {
+  const { checkService, waitUntilHealthy, waitUntilUnavailable } =
+    await import("../src/health.ts");
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    if (request.url === "/login") return response.end("Sign in");
+    response.writeHead(302, { Location: "/login" }).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const service = { url, healthUrl: `${url}health` };
+
+  const status = await checkService(service);
+  assert.equal(status.state, "error");
+  assert.equal(status.statusCode, 302);
+  await assert.rejects(waitUntilHealthy(service, 0), /HTTP 302/);
+  await assert.rejects(waitUntilUnavailable(service, 0), /HTTP 302/);
+  assert.deepEqual(requests, ["/health", "/health", "/health"]);
+
+  const page = await checkService({ url });
+  assert.equal(page.state, "running");
+  assert.equal(page.statusCode, 200);
+  assert.deepEqual(requests.slice(-2), ["/", "/login"]);
+});
+
+test("an explicit health URL requires a 2xx response", async (t) => {
+  const { checkService } = await import("../src/health.ts");
+  const url = "https://example.test/";
+  let status = 204;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status }),
+  );
+  assert.equal((await checkService({ url, healthUrl: url })).state, "running");
+  status = 304;
+  assert.equal((await checkService({ url, healthUrl: url })).state, "error");
+  assert.equal((await checkService({ url })).state, "running");
 });
 
 test("HTTP errors are not treated as a stopped service", async () => {

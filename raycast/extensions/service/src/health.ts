@@ -20,13 +20,18 @@ export async function checkService(
 ): Promise<ServiceStatus> {
   const startedAt = performance.now();
   const checkedAt = Date.now();
+  const hasHealthUrl = service.healthUrl !== undefined;
   try {
     const response = await fetch(service.healthUrl ?? service.url, {
-      redirect: "follow",
+      // A login page can return 200 even when the health endpoint is down.
+      redirect: hasHealthUrl ? "manual" : "follow",
       signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
     });
     const latencyMs = Math.round(performance.now() - startedAt);
-    if (response.status >= 200 && response.status < 400) {
+    if (
+      response.status >= 200 &&
+      response.status < (hasHealthUrl ? 300 : 400)
+    ) {
       return {
         service,
         state: "running",
