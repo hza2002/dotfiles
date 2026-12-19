@@ -481,9 +481,10 @@ Each extension is bundled with `npm run build` before type checking, tests and l
 The generated bundle and typings are local runtime output and are not tracked.
 The Server extension discovers hosts from `~/.ssh/config`, orders them by most
 recent use, and opens the selected host in Ghostty, attaching to a tmux session
-where the remote has one. Opening gives the window a space of its own through
-yabai — the focused one when it is still empty, otherwise a new one directly
-right of it. Comments above a `Host` line annotate the row.
+where the remote has one. By default, Server creates a new Space on the
+focused display through yabai and verifies that the Ghostty window landed
+there. If creation or focus fails, it reports the error. Choose
+`Open in Current Space` to skip yabai. Comments above a `Host` line annotate the row.
 Recent use comes from `~/.zsh_history` and the extension's own Raycast storage.
 When a host is selected, public DNS results from Cloudflare are cached for an
 hour. Eligible public IP addresses can be sent to ipwho.is for geolocation.

@@ -36,24 +36,24 @@ The remote command puts `~/.local/bin` first on PATH. It uses `xterm-ghostty`
 when the host can resolve that terminfo entry with `infocmp` and keeps
 `xterm-256color` otherwise.
 
-Opening also gives the window a space of its own: the focused space when nothing
-occupies it yet — normally the one the previous session left behind — and
-otherwise a space yabai creates directly right of the focused one, which is then
-focused. Raycast's own panel does not count as an occupant: it is open on the
-space being considered and leaves with the command. Either way a server session
-never displaces what is already on screen. `Open in Current Space` opens
-where the command was invoked instead. Without yabai, or with the scripting
-addition unloaded, the open degrades to the current space and says so, because a
-window in the wrong place beats a host that cannot be reached. Nothing here ever
-destroys a space, so an empty one stays until you remove it yourself.
+The default action always creates a new desktop on the focused display, even
+when the current desktop is empty. It requires yabai and its scripting addition.
+Server tries to place the desktop immediately to the right, tracks its stable
+space ID through any reordering, and waits for focus before launching Ghostty.
+If creation or focus fails, the action reports an error. Press `⌘↵`
+(`Open in Current Space`) to connect without yabai.
 
-The created space is identified by comparing the space list before and after the
-create, because every create and destroy renumbers the spaces that follow. macOS
-places a window on the space that is active when it appears — normally the one
-just focused, but a space switch still animating can lose that race — so the
-window list is read once after opening and the window is moved back if it landed
-next door. That check runs after Raycast closes, so it costs the open nothing
-visible.
+On Apple Silicon with macOS 26.6 or later, yabai 7.1.25 can report success
+without creating a desktop. See [yabai issue #2799](https://github.com/asmvik/yabai/issues/2799).
+Use the current-space action until a yabai build with the fix and its matching
+scripting addition are installed. Retrying a successful create automatically
+could duplicate a delayed desktop.
+
+Before closing Raycast, Server checks that the new Ghostty window reached the
+new desktop. If macOS opened it elsewhere, Server can move a single new,
+focused Ghostty window and verify its placement. When identification or
+placement fails, a HUD reports the problem. Server never destroys a desktop.
+An empty desktop can remain after a failed launch or when a session ends.
 
 The list stays minimal: an alias and its note. Everything else lives in the
 detail pane — the note, target, address, location, identity file, host key, the

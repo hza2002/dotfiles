@@ -6,6 +6,7 @@ import {
   Icon,
   Keyboard,
   List,
+  showHUD,
   showToast,
   Toast,
 } from "@raycast/api";
@@ -27,11 +28,7 @@ import {
 } from "./probe.ts";
 import { describeLastConnected, type LastConnectedText } from "./recency.ts";
 import { SSH_CONFIG_PATH } from "./sshconfig.ts";
-import {
-  createServerSpace,
-  ensureWindowLanded,
-  type ServerSpace,
-} from "./space.ts";
+import { openInNewSpace } from "./space.ts";
 import { readStoredConnected, recordConnected } from "./store.ts";
 import type { Host, HostInfo } from "./types.ts";
 
@@ -185,6 +182,7 @@ function ServerList({
   );
   const [baseline, setBaseline] = useState<Map<string, string[]>>();
   const probeInProgress = useRef(false);
+  const opening = useRef(false);
   const requested = useRef(new Set<string>());
   const loadedHosts = data?.hosts;
   const overlayError = data?.overlayError;
@@ -311,38 +309,33 @@ function ServerList({
   }
 
   async function connect(host: Host, newSpace: boolean): Promise<void> {
-    let arrival: ServerSpace | undefined;
-    if (newSpace) {
-      try {
-        arrival = await createServerSpace();
-      } catch (spaceError) {
-        await showToast({
-          style: Toast.Style.Failure,
-          title: `Opening ${host.title} in the current space`,
-          message: errorMessage(spaceError),
-        });
-      }
-    }
-
-    try {
+    if (opening.current) return;
+    opening.current = true;
+    let opened = false;
+    const launch = async () => {
       await openHost(host);
-      await recordConnected(host.alias);
+      opened = true;
+    };
+    try {
+      if (newSpace) await openInNewSpace(launch);
+      else await launch();
+      await recordConnected(host.alias).catch((error: unknown) =>
+        console.error("Server: could not record the connection", error),
+      );
       await closeMainWindow();
     } catch (connectError) {
+      if (opened) {
+        // Ghostty may already be frontmost, hiding a Raycast toast.
+        await showHUD(`Ghostty opened. ${errorMessage(connectError)}`);
+        return;
+      }
       await showToast({
         style: Toast.Style.Failure,
         title: `Could not open ${host.title}`,
         message: errorMessage(connectError),
       });
-      return;
-    }
-
-    if (arrival !== undefined) {
-      // Raycast is out of the way by now, so a placement miss is worth a log
-      // rather than a toast the user cannot act on.
-      await ensureWindowLanded(arrival).catch((placeError: unknown) =>
-        console.error("Server: could not place the window", placeError),
-      );
+    } finally {
+      opening.current = false;
     }
   }
 
@@ -400,7 +393,7 @@ function ServerList({
             actions={
               <ActionPanel>
                 <Action
-                  title={`Open ${host.title}`}
+                  title={`Open ${host.title} in New Space`}
                   icon={Icon.Terminal}
                   onAction={() => connect(host, true)}
                 />
