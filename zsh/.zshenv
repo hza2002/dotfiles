@@ -1,6 +1,4 @@
-# Shared defaults for all Zsh invocations. Keep scripts quiet and inherit PATH.
-# Login shells initialize toolchains in .zprofile after macOS path_helper.
-
+# Quiet defaults for all shells, including scripts.
 export EDITOR="${EDITOR:-nvim}"
 case "$OSTYPE" in
   darwin*) ZSH_OS=Darwin ;;
@@ -9,10 +7,12 @@ case "$OSTYPE" in
 esac
 export ZSH_OS
 
-# Direct zsh -c from an agent can inherit rustup without the mbx shim.
-if [[ $ZSH_OS == Darwin && ! -o login &&
-      -x "$HOME/Library/Application Support/mbx/bin/cargo" &&
-      ${commands[cargo]-} != "$HOME/Library/Application Support/mbx/bin/cargo" ]]; then
-  [[ -r "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"
-  path=("$HOME/Library/Application Support/mbx/bin" "${(@)path:#$HOME/Library/Application Support/mbx/bin}")
+# ZSH_EXECUTION_STRING is set for -c (including SSH and GUI agents).
+# SSH_CONNECTION also reaches child scripts that must inherit PATH unchanged.
+# Login shells load environment.zsh from .zprofile after the system profile.
+if [[ -o login && $ZSH_OS == Darwin ]]; then
+  # path_helper moves even an explicitly prepended project bin behind /usr/bin.
+  _zsh_login_path=("$path[@]")
+elif [[ ! -o login && ( -o interactive || -v ZSH_EXECUTION_STRING ) ]]; then
+  source "${ZDOTDIR:-$HOME}/.config/zsh/environment.zsh"
 fi
