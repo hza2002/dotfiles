@@ -1,10 +1,10 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
-  "name": "network-control",
+  "name": "via",
   "type": "module",
-  "title": "VPN",
-  "description": "Manage Work and School VPNs with Clash routing policies",
-  "icon": "vpn.png",
+  "title": "Via",
+  "description": "Choose proxy and AI routes, check latency, and manage VPN connections with the via CLI",
+  "icon": "via.png",
   "author": "hza2002",
   "categories": [
     "System",
@@ -17,16 +17,19 @@
   "commands": [
     {
       "name": "index",
-      "title": "VPN",
-      "subtitle": "Work, School & Clash Routing",
-      "description": "Manage Work and School VPNs with Clash routing policies",
+      "title": "Via",
+      "subtitle": "Proxy, AI & VPN",
+      "description": "Choose proxy and AI routes, check latency, and manage VPN connections with the via CLI",
       "keywords": [
-        "via",
-        "clash",
+        "vpn",
         "proxy",
+        "ai",
+        "clash",
         "routing",
         "work",
-        "school"
+        "school",
+        "代理",
+        "网络"
       ],
       "mode": "view"
     }
@@ -49,6 +52,6 @@
     "dev": "ray develop",
     "fix-lint": "ray lint --fix",
     "lint": "ray lint",
-    "test": "node --test tests/*.test.cjs"
+    "test": "node --test tests/*.test.mjs"
   }
 }

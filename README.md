@@ -479,6 +479,13 @@ upstream revision and MIT notice in its file header.
 Raycast extensions are maintained as source under [`raycast/extensions`](raycast/extensions).
 Each extension is bundled with `npm run build` before type checking, tests and lint.
 The generated bundle and typings are local runtime output and are not tracked.
+
+[Via](raycast/extensions/via/README.md) uses the local `~/.local/bin/via`
+CLI for proxy and AI routing, latency checks, and VPN connections. Install
+that CLI first. Its private repository owns the VPN setup guide and the
+versioned JSON contract. The [network-control skill](.agents/skills/network-control/SKILL.md)
+routes maintenance work. Machine configuration and credentials stay local.
+
 The Server extension discovers hosts from `~/.ssh/config`, orders them by most
 recent use, and opens the selected host in Ghostty, attaching to a tmux session
 where the remote has one. By default, Server creates a new Space on the
@@ -664,7 +671,7 @@ extensions, reads personal SSH inventories or runs `./check agent-config live`.
 | `./check frpp` | macOS frp-panel client launcher and plist installation |
 | `./check chrome-icon` | Chrome icon installer and plist files |
 | `./check tools` | Personal commands, tmux target resolution, CC Switch pairing and recovery |
-| `./check raycast network-control` | One extension's build, types, tests, and lint |
+| `./check raycast via` | One extension's build, types, tests, and lint |
 | `./check raycast` | All extensions |
 
 Component checks cover scoped syntax and whitespace, plus links for Stow packages. SketchyBar accepts any existing `*_test.sh` stem, such as
