@@ -237,9 +237,14 @@ can build with an existing compatible Node and npm installation.
 ## cx-cli
 
 The [cx-cli package guide](cx-cli/.local/share/doc/cx/README.md) covers
-live Codex quota queries, account switching, and local diagnostics.
-Run `stow cx-cli` from the repository root to install the Python 3 command
-in `~/.local/bin` and the guide in `~/.local/share/doc/cx`.
+live Codex quota queries, account switching, and local diagnostics. CC Switch
+manages logins. For the active managed account, `cx` asks Codex for its own
+quota. Other accounts use the CC Switch CLI.
+
+With Python 3, Codex CLI and CC Switch CLI installed, run `stow cx-cli` from
+the repository root. The package links the command in `~/.local/bin`, its
+reader in `~/.local/lib/cx` and the guide in `~/.local/share/doc/cx`.
+Use `cx current` to list configured accounts without a quota request.
 
 ## Starship
 

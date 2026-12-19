@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Query Codex quotas and switch CC Switch providers."""
+import asyncio
 import fcntl
 import hashlib
 import json
@@ -18,16 +19,22 @@ import unicodedata
 from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
+
+# Resolve Stow links so a checkout and its installed command use the same reader.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/cx"))
+from quotas import QuotaError, cc_quota, current_quota, invalid, mismatch
 
 PROVIDER = ["cc-switch", "--app", "codex", "provider"]
 RESTART = ["codex", "app-server", "daemon", "restart"]
 USAGE = """用法：
-  cx [账号]             实时查询额度，默认逐个查询全部账号
+  cx [账号]             实时查询额度，默认查询全部账号
   cx current            查看当前账号
   cx use <账号>         切换账号并重启 app-server
 
 账号可用 CC Switch 供应商名、去掉 OpenAI 前缀的简称或 id:<供应商 ID>。
+当前托管账号由 Codex 查询，其余账号由 CC Switch 查询。
 查询和切换前请关闭 CC Switch 图形界面。
 诊断日志：~/.local/state/cx/events-*.jsonl"""
 
@@ -35,7 +42,7 @@ USAGE = """用法：
 RETENTION_DAYS = 14
 MAX_FILE_BYTES = 1024 * 1024
 JOURNAL_NAME = re.compile(r"events-(\d{4}-\d{2}-\d{2})(?:\.previous)?\.jsonl")
-RESTART_PENDING = "app-server-restart.pending"
+RESTART_PENDING = re.compile(r"app-server-restart(?:\.[0-9a-f]{64})?\.pending")
 
 _directory = None
 
@@ -88,9 +95,10 @@ def event(action, **fields):
             diagnostic("cx: 本次诊断日志写入失败", 33)
 
 
-def child_lock(args):
-    # A surviving cc-switch writer must retain the lock if cx is killed.
-    return (_lock_fd,) if args[0] == "cc-switch" and _lock_fd is not None else ()
+def writer_fds():
+    # A surviving credential writer must retain the lock if cx is killed.
+    # Do not pass it to the shared daemon, which can outlive the command.
+    return (_lock_fd,) if _lock_fd is not None else ()
 
 
 def color(text, code, stream=sys.stdout):
@@ -130,10 +138,9 @@ def percentage(used, width):
 
 
 def countdown(reset, now):
-    if not reset:
+    if reset is None:
         return "—"
-    end = datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp()
-    minutes = math.ceil((end - now) / 60)
+    minutes = math.ceil((reset - now) / 60)
     if minutes <= 0:
         return "现在"
     if minutes < 60:
@@ -149,15 +156,24 @@ class Failure(Exception):
     pass
 
 
-def capture(args):
-    return subprocess.run(args, capture_output=True, text=True, pass_fds=child_lock(args))
+def capture(args, timeout=5):
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=timeout,
+                              pass_fds=writer_fds() if args[0] == "cc-switch" else ())
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError(f"{args[0]} 执行超时") from exc
 
 
 class Account(NamedTuple):
     id: str
     name: str
-    managed: bool
+    binding: Optional[str]
     selector: str = ""
+
+    @property
+    def managed(self):
+        return self.binding is not None
 
     @property
     def alias(self):
@@ -182,23 +198,34 @@ def selector(accounts, account):
     return key
 
 
-def providers():
-    """Read only provider metadata. 'provider list' has no JSON or account bindings."""
+def cc_root():
     override = os.getenv("CC_SWITCH_CONFIG_DIR", "")
     home = Path(os.getenv("CC_SWITCH_TEST_HOME") or Path.home())
-    root = Path(override) if override.strip() else home / ".cc-switch"
+    return Path(override) if override.strip() else home / ".cc-switch"
+
+
+def preferences():
+    path = cc_root() / "settings.json"
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
+def providers():
+    """Read only provider metadata. 'provider list' has no JSON or account bindings."""
+    root = cc_root()
     try:
-        prefs = root / "settings.json"
-        local = json.loads(prefs.read_text()).get("currentProviderCodex") if prefs.exists() else None
+        local = preferences().get("currentProviderCodex")
         uri = (root / "cc-switch.db").absolute().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             rows = db.execute("""
                 SELECT id, name, is_current, category = 'official',
-                       json_extract(meta, '$.providerType') = 'codex_oauth'
-                       AND json_extract(meta, '$.authBinding.source') = 'managed_account'
-                       AND json_extract(meta, '$.authBinding.authProvider') = 'codex_oauth'
-                       AND length(json_extract(meta, '$.authBinding.accountId')) > 0,
-                       json_extract(meta, '$.usage_script.enabled') = 1
+                       CASE WHEN json_extract(meta, '$.providerType') = 'codex_oauth'
+                            AND json_extract(meta, '$.authBinding.source') = 'managed_account'
+                            AND json_extract(meta, '$.authBinding.authProvider') = 'codex_oauth'
+                            AND json_type(meta, '$.authBinding.accountId') = 'text'
+                            THEN json_extract(meta, '$.authBinding.accountId')
+                       END,
+                       coalesce(json_extract(meta, '$.providerType'), '') != 'codex_oauth'
+                       AND json_extract(meta, '$.usage_script.enabled') = 1
                        AND json_extract(meta, '$.usage_script.templateType') = 'official_subscription'
                 FROM (
                     -- Keep every ID for current-provider lookup. Bad metadata
@@ -214,9 +241,12 @@ def providers():
     current = local if any(r[0] == local for r in rows) else next((r[0] for r in rows if r[2]), None)
     # A native subscription reads the live login, regardless of the card queried.
     accounts = [
-        Account(pid, name, bool(managed))
-        for pid, name, _, official, managed, native in rows
-        if official and (managed or (pid == current and native))
+        Account(pid, name, binding)
+        for pid, name, _, official, binding, native in rows
+        if official and (binding or (pid == current and native))
+        and all(isinstance(x, str) and x.strip() and x.isprintable() for x in (pid, name))
+        and (binding is None or (binding.isprintable() and binding == binding.strip()
+                                 and not binding.startswith("-")))
     ]
     return [a._replace(selector=selector(accounts, a)) for a in accounts], current
 
@@ -229,180 +259,213 @@ def gui_closed(action):
     if result.returncode == 0:
         raise Failure("请先关闭 CC Switch 图形界面，再" + action)
     if result.returncode != 1:
-        raise Failure(result.stderr.strip() or "无法确认 CC Switch 图形界面是否已关闭")
+        raise Failure("无法确认 CC Switch 图形界面是否已关闭")
 
 
 def run_visible(args, action, account=None):
     # Keep interactive device login attached to stdin and send its UI to stderr.
     event(action, outcome="started", account=account)
-    result = subprocess.run(args, stdout=sys.stderr, pass_fds=child_lock(args))
+    result = subprocess.run(args, stdout=sys.stderr,
+                            pass_fds=writer_fds() if args[0] == "cc-switch" else ())
     event(action, returncode=result.returncode, account=account)
     return result.returncode == 0
 
 
-class SwitchFailure(Failure):
-    def __init__(self, message, switched):
-        super().__init__(message)
-        self.switched = switched
+def restart_marker(account):
+    # A card may be rebound. Keep its identity out of the filename.
+    identity = json.dumps([account.id, account.binding]).encode()
+    return f"app-server-restart.{hashlib.sha256(identity).hexdigest()}.pending"
 
 
-def restart_server(context, account):
+def finish_switch(account, *, switched):
+    # A selected card alone does not establish ownership of the live login.
+    if account.managed:
+        active_marker(account)
+    marker = restart_marker(account)
+    entries = os.listdir(_directory)
+    # A verified selection supersedes stale intents, including the old unscoped flag.
+    for name in entries:
+        if name != marker and RESTART_PENDING.fullmatch(name):
+            os.unlink(name, dir_fd=_directory)
+    if not switched:
+        if marker not in entries:
+            print(f"CC Switch 已选中 {account.name}，无需重启 app-server")
+            return
+        gui_closed("重试重启 app-server")
+
     retry = f"运行 cx use {shlex.quote(account.selector)} 重试"
     try:
         if run_visible(RESTART, "restart"):
             try:
-                os.unlink(RESTART_PENDING, dir_fd=_directory)
+                os.unlink(marker, dir_fd=_directory)
             except FileNotFoundError:
                 pass
             except OSError as exc:
                 raise Failure(f"app-server 已重启，但无法清除待重启标记（{exc}）。{retry}。") from exc
+            print(f"已切换到 {account.name}，app-server 已重启")
             return
     except OSError as exc:
         diagnostic(f"cx: {exc}")
-    raise Failure(f"{context}，但 app-server 重启失败（{' '.join(RESTART)}）。{retry}。")
-
-
-def mark_restart_pending():
-    # Record intent before changing settings so an interrupted cx can recover.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    try:
-        os.close(os.open(RESTART_PENDING, flags, 0o600, dir_fd=_directory))
-    except FileExistsError:
-        pass
-
-
-def restart_pending():
-    try:
-        os.stat(RESTART_PENDING, dir_fd=_directory, follow_symlinks=False)
-    except FileNotFoundError:
-        return False
-    return True
-
-
-def restart_after_switch(account):
-    name = account.name
-    try:
-        restart_server(f"已切换到 {name}", account)
-    except Failure as exc:
-        raise SwitchFailure(str(exc), switched=True) from exc
-    print(f"已切换到 {name}，app-server 已重启")
+    raise Failure(f"已切换到 {account.name}，但 app-server 重启失败（{' '.join(RESTART)}）。{retry}。")
 
 
 def switch(account):
     gui_closed("切换服务商")
-    mark_restart_pending()
-    if not run_visible(PROVIDER + ["switch", "--", account.id], "switch", account.log_id):
-        raise SwitchFailure("切换服务商失败：" + account.name, switched=False)
-    restart_after_switch(account)
+    # Record intent before changing settings so an interrupted cx can recover.
+    marker = restart_marker(account)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        os.close(os.open(marker, flags, 0o600, dir_fd=_directory))
+    except FileExistsError:
+        pass
+    switched = run_visible(PROVIDER + ["switch", "--", account.id], "switch", account.log_id)
+    cards, selected = providers()
+    # A rejected switch must not force a restart of the unchanged account.
+    if selected != account.id:
+        os.unlink(marker, dir_fd=_directory)
+    if not switched:
+        raise Failure("切换服务商失败：" + account.name)
+    if selected != account.id or account not in cards:
+        raise Failure("无法确认切换结果，未重启 app-server。请用 cx current 检查")
+    finish_switch(account, switched=True)
 
 
-def quota(account):
+def live_marker():
+    # This ownership marker contains account metadata, not login tokens.
+    try:
+        data = json.loads((cc_root() / "codex_managed_oauth_live_auth.json").read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def active_marker(account):
+    data = live_marker()
+    if (data.get("version") != 3 or data.get("account_id") != account.binding
+            or not all(isinstance(data.get(k), str) and data[k].strip()
+                       for k in ("chatgpt_account_id", "user_identity"))):
+        raise mismatch()
+    return data
+
+
+def codex_home():
+    override = preferences().get("codexConfigDir")
+    if isinstance(override, str) and override.strip():
+        return Path(override).expanduser().absolute()
+    home = Path(os.getenv("CC_SWITCH_TEST_HOME") or Path.home())
+    return Path(os.getenv("CODEX_HOME") or home / ".codex").absolute()
+
+
+def managed_login(account):
+    # The account id is local to CC Switch. Workspace ids alone can be shared.
+    result = capture(["cc-switch", "auth", "list", "-a", "codex", "--json"])
+    if result.returncode:
+        raise QuotaError("query_failed", "无法读取 CC Switch 账号列表")
+    matches = [row for row in json.loads(result.stdout)
+               if row.get("id") == account.binding and row.get("provider") == "codex_oauth"]
+    if len(matches) != 1:
+        raise QuotaError("account_missing", "找不到绑定的账号")
+    # reauth_required describes the managed store. Codex verifies its own login.
+    login = matches[0].get("login")
+    if not isinstance(login, str) or not login.strip():
+        raise mismatch()
+    return login
+
+
+def check_selection(account, active):
+    cards, selected = providers()
+    current = next((card for card in cards if card.id == selected), None)
+    if account not in cards or (account == current) != active:
+        raise mismatch()
+    # A stale selection or a second card must not refresh the live login through CC Switch.
+    if not active and ((current and account.binding == current.binding)
+                       or account.binding == live_marker().get("account_id")):
+        raise mismatch()
+
+
+def quota(account, active, *, details=False):
     start = time.monotonic()
-    fields = {"account": account.log_id}
+    native = active and account.managed
+    fields = {"account": account.log_id, "source": "codex" if native else "cc-switch"}
     event("quota", **fields, outcome="started")
     outcome = "query_failed"
     try:
         gui_closed("查询额度")
-        result = capture(PROVIDER + ["quota", "--json", "--", account.id])
-        fields["returncode"] = result.returncode
-        outcome = "invalid_response"
-        data = parse_quota(result, account.name)
-        reason = error(data)
-        if not reason:
-            outcome = "ok"
-        elif data["status"] == "login_expired":
-            outcome = "login_expired"
-        elif reason.startswith("Codex OAuth access token expired or rejected."):
-            outcome = "access_rejected"
-        elif "网络错误" in reason or "network error" in reason.lower() or "timeout" in reason.lower():
-            outcome = "network_error"
+        check_selection(account, active)
+        if native:
+            marker = active_marker(account)
+            login = managed_login(account)
+            result = asyncio.run(current_quota(
+                marker["chatgpt_account_id"], login, details, codex_home(), writer_fds(),
+            ))
+            if marker != active_marker(account):
+                raise mismatch()
         else:
-            outcome = "query_failed"
-        return data
+            reply = capture(PROVIDER + ["quota", "--json", "--", account.id], timeout=60)
+            fields["returncode"] = reply.returncode
+            if reply.returncode:
+                raise QuotaError("query_failed", "CC Switch 查询失败")
+            result = cc_quota(json.loads(reply.stdout), account.id, account.binding)
+        check_selection(account, active)
+        outcome = "ok"
+        return result
+    except QuotaError as exc:
+        outcome = exc.code
+        raise
+    except (TimeoutError, asyncio.TimeoutError) as exc:
+        outcome = "network_error"
+        raise QuotaError(outcome, "查询超时") from exc
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+        outcome = "invalid_response"
+        raise invalid() from exc
+    except FileNotFoundError as exc:
+        raise QuotaError(outcome, f"找不到命令 {exc.filename}") from exc
+    except OSError as exc:
+        raise QuotaError(outcome, "无法完成额度查询") from exc
     finally:
         event("quota", **fields, outcome=outcome, duration_ms=int((time.monotonic() - start) * 1000))
 
 
-def parse_quota(result, name):
-    try:
-        data = json.loads(result.stdout)
-    except ValueError:
-        if result.returncode:
-            raise Failure(result.stderr.strip() or f"查询 {name} 额度失败")
-        raise Failure("无法解析额度响应")
-    if not isinstance(data, dict) or not isinstance(data.get("status"), str):
-        raise Failure("无法解析额度响应")
-    if result.returncode and data["status"] == "ok":
-        raise Failure(result.stderr.strip() or f"查询 {name} 额度失败")
-    if data["status"] == "ok":
-        info = (data.get("result") or {}).get("quota")
-        if not isinstance(info, dict) or not isinstance(info.get("success"), bool):
-            raise Failure("无法验证额度响应")
-    # CC Switch 5.11.4 also maps transport and storage failures to login_expired.
-    if (data["status"] == "login_expired"
-            and error(data) != "Codex OAuth token unavailable: Refresh Token 失效或已过期"):
-        data["status"] = "query_failed"
-    return data
-
-
-def error(data):
-    info = (data.get("result") or {}).get("quota") or {}
-    if data["status"] != "ok" or info.get("success") is False:
-        return " ".join(str(data.get("error") or info.get("error") or "额度查询失败").split())
-    return None
-
-
-def stamp(value, fmt):
-    if not value:
-        return "—"
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone().strftime(fmt)
-
-
-def values(data, now):
-    info = data["result"]["quota"]
-    tiers = {tier["name"]: tier for tier in info.get("tiers") or []}
+def values(data):
+    now = time.time()
     fields = []
-    for key, width in (("five_hour", 9), ("seven_day", 7)):
-        tier = tiers.get(key, {})
-        fields.append(percentage(tier.get("utilization"), width))
-        fields.append(cell(countdown(tier.get("resetsAt"), now), 6))
-    credits = info.get("resetCredits") or {}
-    return (*fields, credits.get("availableCount") or 0)
+    for tier, width in ((data.five_hour, 9), (data.seven_day, 7)):
+        fields.append(percentage(tier.used if tier else None, width))
+        fields.append(cell(countdown(tier.reset if tier else None, now), 6))
+    return (*fields, "—" if data.count is None else data.count)
 
 
 def footer():
     print(f"查询于 {datetime.now():%H:%M:%S} · 本地时间")
 
 
-def summary(accounts, current):
+def summary(accounts, active):
     width = max(8, 2 + max(display_width(a.selector) for a in accounts))
-    failures = []
     print(cell("  账号", width, False), "5小时剩余", "距重置", "7天剩余", "距重置", "重置额度", sep="  ")
-    now = time.time()
+    failed = False
+    retry = []
+    results = {}
     for account in accounts:
-        key = account.selector
-        active = account.id == current
-        label = cell(("* " if active else "  ") + key, width, False)
-        expired = False
-        try:
-            data = quota(account)
-            if error(data):
-                expired = data["status"] == "login_expired"
-                raise Failure()
-            h5, reset5, d7, reset7, count = values(data, now)
-            line = "  ".join((h5, reset5, d7, reset7, cell(count, 8)))
-        except (Failure, ValueError, KeyError, TypeError, AttributeError) as exc:
-            if not isinstance(exc, Failure):
-                event("render", account=account.log_id, outcome="invalid_response")
-            line = color("登录已过期", 33) if expired else color("查询失败", 31)
-            failures.append((key, expired and account.managed))
-        print(color(label, 36) if active else label, line, sep="  ")
+        label = ("* " if account == active else "  ") + account.selector
+        label = cell(label, width, False)
+        # Two cards may point to one login. Never refresh the live login via its alias.
+        key = account.binding
+        if key not in results:
+            source = active if active and active.binding == key else account
+            try:
+                h5, reset5, d7, reset7, count = values(quota(source, source == active))
+                results[key] = "  ".join((h5, reset5, d7, reset7, cell(count, 8)))
+            except (Failure, QuotaError) as exc:
+                failed = True
+                results[key] = color(str(exc), 33)
+                if can_login(source, exc):
+                    retry.append(shlex.quote(source.selector))
+        print(color(label, 36) if account == active else label, results[key], sep="  ", flush=True)
     print()
     footer()
-    for key, expired in failures:
-        action = "重新登录" if expired else "查看错误详情"
-        print(f"运行 cx {shlex.quote(key)} 可{action}。")
-    return int(bool(failures))
+    for key in retry:
+        print(f"运行 cx {key} 查看详情，必要时可确认重新登录。")
+    return int(failed)
 
 
 def confirm(name):
@@ -417,51 +480,55 @@ def confirm(name):
         print(file=sys.stderr)
 
 
-def relogin(account, data, *, active):
-    if not account.managed:
-        return None
-    kind = (data.get("target") or {}).get("kind") or {}
-    account_id = kind.get("account_id")
-    if data["status"] != "login_expired" or not isinstance(account_id, str) or not account_id.strip():
-        return None
-    login = ["cc-switch", "auth", "login", "-a", "codex", "--account-id", account_id]
-    if not sys.stdin.isatty():
-        raise Failure(f"请在交互终端运行 cx {shlex.quote(account.selector)} 重新登录")
-    gui_closed("重新登录")
-    if not confirm(account.name):
-        event("login", account=account.log_id, outcome="declined")
-        return None
+def can_login(account, error):
+    return (account.managed and isinstance(error, QuotaError)
+            and error.code in ("refresh_failed", "auth_unavailable"))
+
+
+def relogin(account, active):
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise Failure(f"如需重新登录，请在交互终端运行 cx {shlex.quote(account.selector)}")
     gui_closed("重新登录")
     if active:
-        mark_restart_pending()
+        diagnostic("重新登录当前账号将重启共享的 app-server，可能中断会话。", 33)
+    if not confirm(account.name):
+        event("login", account=account.log_id, outcome="declined")
+        return False
+    gui_closed("重新登录")
+    # Never derive the login target from a quota response or stale prompt.
+    check_selection(account, active)
+    if active:
+        active_marker(account)
+    login = ["cc-switch", "auth", "login", "-a", "codex", "--account-id", account.binding]
     if not run_visible(login, "login", account.log_id):
         raise Failure("重新登录失败")
-    data = quota(account)
-    verification = error(data)
-    if verification:
-        diagnostic("cx: " + verification)
-        raise Failure("重新登录已完成，但额度复查失败")
-    return data
+    check_selection(account, active)
+    if active:
+        # Targeted login updates the store. Selecting the same card publishes it to Codex.
+        switch(account)
+    return True
 
 
 def detail(account, active):
-    name = account.name
-    data = quota(account)
-    reason = error(data)
-    if reason:
-        diagnostic("cx: " + reason, 33 if data["status"] == "login_expired" else 31)
-        data = relogin(account, data, active=active)
-        if data is None:
+    source = active if active and active.binding == account.binding else account
+    try:
+        data = quota(source, source == active, details=True)
+    except QuotaError as exc:
+        if not can_login(source, exc):
+            raise
+        diagnostic("cx: " + str(exc), 33)
+        if not relogin(source, source == active):
             return 1
-    h5, reset5, d7, reset7, count = values(data, time.time())
-    print(color(name + " [当前账号]", 36) if active else name)
+        try:
+            data = quota(source, source == active, details=True)
+        except (Failure, QuotaError) as verify:
+            raise Failure(f"已完成登录，额度复查失败（{verify}）") from verify
+    h5, reset5, d7, reset7, count = values(data)
+    print(color(account.name + " [当前账号]", 36) if account == active else account.name)
     print(f"  5小时剩余{h5}  距重置 {reset5}\n  7天剩余    {d7}  距重置 {reset7}\n  重置额度  {count}")
-    credits = data["result"]["quota"].get("resetCredits") or {}
-    for credit in credits.get("credits") or []:
-        print(f"    - {credit['title']}，到期时间 {stamp(credit.get('expiresAt'), '%Y-%m-%d %H:%M')}")
-    if reason and active:
-        restart_server("重新登录已验证", account)
-        print("app-server 已使用新登录凭据重启")
+    for title, expires in data.credits:
+        stamp = datetime.fromtimestamp(expires).strftime("%Y-%m-%d %H:%M") if expires is not None else "—"
+        print(f"    - {title}，到期时间 {stamp}")
     footer()
     return 0
 
@@ -541,7 +608,7 @@ def run(args):
     if not accounts:
         raise Failure("请在 CC Switch 中绑定 Codex 官方账号，或为当前原生登录启用官方订阅用量查询")
     if not switching and key == "all":
-        return summary(accounts, current)
+        return summary(accounts, active)
     found = matches(accounts, key)
     if len(found) != 1:
         if found:
@@ -551,45 +618,19 @@ def run(args):
         return 64
 
     account = found[0]
-    active = account.id == current
     if not switching:
-        try:
-            return detail(account, active)
-        except (ValueError, KeyError, TypeError, AttributeError):
-            event("render", account=account.log_id, outcome="invalid_response")
-            raise
-    if active and not restart_pending():
-        print(f"当前已是 {account.name}，无需重启 app-server")
-        return 0
-    try:
-        if active:
-            gui_closed("重试重启 app-server")
-            restart_after_switch(account)
-        else:
-            switch(account)
-    except SwitchFailure as exc:
-        diagnostic(f"cx: {exc}")
-        data = quota(account)
-        if data["status"] != "login_expired":
-            reason = error(data)
-            if reason:
-                diagnostic("cx: " + reason)
-            return 1
-        diagnostic("cx: 目标账号登录已过期", 33)
-        if relogin(account, data, active=exc.switched) is None:
-            return 1
-        if exc.switched:
-            restart_server("重新登录已验证", account)
-            print("app-server 已使用新登录凭据重启")
-        else:
-            switch(account)
+        return detail(account, active)
+    if account != active:
+        switch(account)
+    else:
+        finish_switch(account, switched=False)
     return 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except (Failure, OSError) as exc:
+    except (Failure, QuotaError, OSError) as exc:
         message = f"找不到命令 {exc.filename}" if isinstance(exc, FileNotFoundError) else str(exc)
         diagnostic(f"cx: {message}")
     except (KeyError, ValueError, AttributeError, TypeError):

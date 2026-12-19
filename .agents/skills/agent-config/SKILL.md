@@ -131,10 +131,14 @@ never track it in this repository.
   theme when installed. Outside tmux, PaneSkin opens a Ghostty window.
   Use `command claude` or `command codex` for direct CLI operations such as
   version checks. Redirected input or output also uses the underlying CLI.
-  Account operations live in the Python `cx-cli` Stow package. `cx` shows quotas and offers
-  re-login when an account has expired. Use `cx current` to discover this
-  machine's official account selectors. `cx use <account>` switches
-  directly and checks quota if switching or restarting fails.
+  Account operations live in the Python `cx-cli` Stow package. `cx current`
+  lists selectors without querying quotas. `cx` queries the active managed
+  account through Codex and the others through CC Switch. Either CLI may
+  renew credentials during a live query. A failed query alone cannot prove
+  expiry. Only interactive `cx <account>` can offer a confirmed re-login.
+  `cx use <account>` switches and restarts the shared server. A failed switch
+  or restart never initiates a quota check or login. See the
+  [cx guide](../../../cx-cli/.local/share/doc/cx/README.md) for recovery.
   Prefer native cc-switch commands over extracting credentials or generating
   custom provider profiles. Distinguish global `provider switch` from
   per-launch `start`; check each app's implementation before assuming shared
