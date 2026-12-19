@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type {
   CommandAction,
   HomebrewAction,
@@ -171,19 +172,37 @@ export function parseConfig(value: unknown): ServiceConfig[] {
   return services;
 }
 
-export async function loadConfig(): Promise<ServiceConfig[]> {
+export async function loadConfig(path = CONFIG_PATH): Promise<ServiceConfig[]> {
   let raw: string;
   try {
-    raw = await readFile(CONFIG_PATH, "utf8");
+    raw = await readFile(path, "utf8");
   } catch {
-    throw new ConfigError(`Configuration not found at ${CONFIG_PATH}.`);
+    throw new ConfigError(`Cannot read configuration at ${path}.`);
   }
 
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    throw new ConfigError(`Configuration at ${CONFIG_PATH} is not valid JSON.`);
+    throw new ConfigError(`Configuration at ${path} is not valid JSON.`);
   }
   return parseConfig(value);
+}
+
+// An open list can outlive a config edit. Never run a stale command or a
+// replacement the user hasn't seen, even if the service ID is unchanged.
+export async function loadCurrentAction(
+  selected: ServiceConfig,
+  operation: "start" | "stop" | "restart",
+  path = CONFIG_PATH,
+): Promise<ServiceAction> {
+  const current = (await loadConfig(path)).find(({ id }) => id === selected.id);
+  if (current?.group !== "local" || !isDeepStrictEqual(current, selected)) {
+    throw new ConfigError("Service configuration changed. Refresh and retry.");
+  }
+  const action = current[operation];
+  if (!action) {
+    throw new ConfigError(`${current.title} does not support ${operation}.`);
+  }
+  return action;
 }

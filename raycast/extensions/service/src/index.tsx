@@ -9,10 +9,10 @@ import {
   open,
   showToast,
 } from "@raycast/api";
-import { useCachedPromise } from "@raycast/utils";
+import { usePromise } from "@raycast/utils";
 import { useRef, useState } from "react";
 import { expandHome, runServiceAction } from "./actions";
-import { CONFIG_PATH, loadConfig } from "./config";
+import { CONFIG_PATH, loadConfig, loadCurrentAction } from "./config";
 import {
   checkServices,
   waitUntilHealthy,
@@ -25,7 +25,6 @@ import {
   canStopService,
 } from "./service-actions";
 import type {
-  ServiceAction,
   ServiceConfig,
   ServiceIcon,
   ServiceState,
@@ -95,8 +94,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function Service() {
-  const { data, isLoading, error, revalidate } =
-    useCachedPromise(loadDashboard);
+  const { data, isLoading, error, revalidate } = usePromise(loadDashboard);
   const [pending, setPending] = useState<Record<string, string>>({});
   const activeServices = useRef<Set<string>>(new Set());
 
@@ -108,7 +106,8 @@ export default function Service() {
         })
       : undefined;
     try {
-      await revalidate();
+      const result = await revalidate();
+      if (result instanceof Error) throw result;
       if (toast) {
         toast.style = Toast.Style.Success;
         toast.title = "Services refreshed";
@@ -125,7 +124,6 @@ export default function Service() {
   async function manage(
     service: ServiceConfig,
     operation: "start" | "stop" | "restart",
-    action?: ServiceAction,
   ): Promise<void> {
     if (activeServices.current.has(service.id)) return;
     activeServices.current.add(service.id);
@@ -145,14 +143,19 @@ export default function Service() {
         style: Toast.Style.Animated,
         title: `${presentParticiple} ${service.title}`,
       });
-      if (operation === "restart" && !action && service.stop && service.start) {
-        await runServiceAction(service.stop, "stop");
+      const run = async (step: typeof operation) =>
+        runServiceAction(await loadCurrentAction(service, step), step);
+      if (
+        operation === "restart" &&
+        !service.restart &&
+        service.stop &&
+        service.start
+      ) {
+        await run("stop");
         await waitUntilUnavailable(service);
-        await runServiceAction(service.start, "start");
-      } else if (action) {
-        await runServiceAction(action, operation);
+        await run("start");
       } else {
-        throw new Error(`${service.title} does not support ${operation}.`);
+        await run(operation);
       }
       if (operation === "stop") {
         setPending((current) => ({
@@ -188,7 +191,7 @@ export default function Service() {
     }
   }
 
-  if (error && !data) {
+  if (error) {
     return (
       <List>
         <List.EmptyView
@@ -197,6 +200,11 @@ export default function Service() {
           description={errorMessage(error)}
           actions={
             <ActionPanel>
+              <Action
+                title="Retry Loading Services"
+                icon={Icon.ArrowClockwise}
+                onAction={() => refreshStatus()}
+              />
               <Action.Open title="Open Configuration" target={CONFIG_PATH} />
             </ActionPanel>
           }
@@ -209,8 +217,6 @@ export default function Service() {
     const service = status.service;
     const isPending = pending[service.id] !== undefined;
     const canStart = canStartService(service, status.state);
-    const canRestart =
-      service.restart ?? (service.start && service.stop ? undefined : false);
     return (
       <List.Item
         key={service.id}
@@ -233,7 +239,7 @@ export default function Service() {
                 <Action
                   title={`Start ${service.title}`}
                   icon={Icon.Play}
-                  onAction={() => manage(service, "start", service.start)}
+                  onAction={() => manage(service, "start")}
                 />
               ) : !isPending ? (
                 <Action
@@ -255,9 +261,7 @@ export default function Service() {
                   title={`Restart ${service.title}`}
                   icon={Icon.RotateClockwise}
                   shortcut={{ modifiers: ["cmd", "shift"], key: "r" }}
-                  onAction={() =>
-                    manage(service, "restart", canRestart || undefined)
-                  }
+                  onAction={() => manage(service, "restart")}
                 />
               ) : null}
               {canStopService(service) && !isPending ? (
@@ -265,7 +269,7 @@ export default function Service() {
                   title={`Stop ${service.title}`}
                   icon={Icon.Stop}
                   shortcut={STOP_SHORTCUT}
-                  onAction={() => manage(service, "stop", service.stop)}
+                  onAction={() => manage(service, "stop")}
                 />
               ) : null}
             </ActionPanel.Section>

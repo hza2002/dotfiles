@@ -6,6 +6,12 @@ The extension reads its private inventory from `~/.config/service/config.json`.
 That file owns machine-specific URLs and paths and must not be committed to this
 public repository. Use `services.example.json` as the schema reference.
 
+Service definitions stay in memory for the current command. Each start, stop
+or restart re-reads the file and checks that the selected service is unchanged.
+When a restart uses separate stop and start commands, the second check happens
+after the service stops. If its configuration changed, refresh the list and
+review the service before starting it again.
+
 ```sh
 npm install
 npm run dev
