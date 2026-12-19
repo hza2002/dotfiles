@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+unset TMUX TMUX_PANE
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 TMUX_BIN=${TMUX_BIN:-tmux}
@@ -32,6 +33,50 @@ tm send-keys Escape Escape
 echo 'ok - direct block selection, stale rectangle reset, two-stage Escape'
 
 tm copy-mode
+
+# Line selection snaps to whole lines, so its starting column and the order of
+# the two endpoints can change. Switching modes must retain the selected rows.
+selected_rows() {
+  tm display-message -p '#{selection_start_y}:#{selection_end_y}' | tr ':' '\n' | sort -nu
+}
+
+if [[ -n $(tm display-message -p '#{selection_mode}') ]]; then
+  for from in v V C-v; do
+    for to in v V C-v; do
+      tm send-keys -X clear-selection
+      tm send-keys -X history-bottom
+      tm send-keys -X cursor-up
+      tm send-keys -X end-of-line
+      tm send-keys "$from"
+      tm send-keys -X cursor-up
+      before=$(selected_rows)
+      [[ $before == *$'\n'* ]] || { echo "$from did not span two rows" >&2; exit 1; }
+      tm send-keys "$to"
+      if [[ $from == "$to" ]]; then
+        [[ $(tm display-message -p '#{selection_active}') == 0 ]] || {
+          echo "$from did not toggle the selection off" >&2
+          exit 1
+        }
+        continue
+      fi
+      case "$to" in
+        v)   expected=1:char:0 ;;
+        V)   expected=1:line:0 ;;
+        C-v) expected=1:char:1 ;;
+      esac
+      [[ $(selected_rows) == "$before" ]] || {
+        echo "$from -> $to changed the selected rows" >&2
+        exit 1
+      }
+      actual=$(tm display-message -p '#{selection_active}:#{selection_mode}:#{rectangle_toggle}')
+      [[ $actual == "$expected" ]] || {
+        echo "$from -> $to expected $expected, got $actual" >&2
+        exit 1
+      }
+    done
+  done
+  echo 'ok - all nine selection transitions'
+fi
 
 # bindings.conf keeps up to eight lines of context around vertical movement: a
 # pane taller than 17 rows holds the cursor between row 8 and pane_height-9,

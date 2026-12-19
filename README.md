@@ -362,7 +362,9 @@ through `uvx`. The directories `~/Pictures/icons` and `~/Pictures/unreviewed`
 are user-owned machine state.
 
 For scheduled input to tmux panes, install the Homebrew `pueue` formula and
-start its service with `brew services start pueue`.
+start its service with `brew services start pueue`. Pass the exact pane ID
+or a full `session:window.pane` address with numeric indexes. The scheduler
+rejects partial matches and missing targets before it contacts Pueue.
 
 From the repository root, link Chrome Icon with
 `stow chrome-icon`, then run

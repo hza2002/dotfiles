@@ -1,6 +1,7 @@
 #!/bin/bash
 
 set -euo pipefail
+unset TMUX TMUX_PANE
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -779,6 +780,7 @@ check_component() {
       run "Chrome Icon plist files" check_plists
       ;;
     tools)
+      run "tmux-send-at target resolution" /bin/bash tools/tests/tmux-send-at.sh
       local tool
       for tool in ccswitch-update-check gruvifier ricon tmux-send-at; do
         run "$tool help" "$MACOS_HOME/.local/bin/$tool" --help

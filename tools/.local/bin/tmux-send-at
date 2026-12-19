@@ -23,7 +23,8 @@ Past explicit dates run as soon as possible. DST gaps are rejected; ambiguous
 local times use BSD date's choice, shown with UTC offset in the receipt.
 
 options (before TIME):
-  -t, --target TARGET    %pane_id or session:window.pane (default: $TMUX_PANE)
+  -t, --target TARGET    exact %pane_id or session:window.pane (numeric indexes)
+                         defaults to $TMUX_PANE
       --no-enter         omit the additional Enter; does not neutralize text
       --allow-newlines   allow CR/LF, which may submit lines immediately
       --expect REGEX     POSIX extended regex on the visible pane after settle;
@@ -300,8 +301,11 @@ self=$(cd -- "$(dirname -- "$0")" && printf '%s/%s' "$PWD" "${0##*/}") || fail s
 # Resolve the selector once; thereafter use only the pinned socket and pane ID.
 selector=$(tmux_arg "$target")
 snapshot=$("$tmux_bin" display-message -p -t "$selector" \
-  '#{pane_id}|#{pid}:#{start_time}:#{pane_pid}:#{pane_dead}:#{pane_in_mode}' 2>/dev/null) || fail target-unavailable
-pane=${snapshot%%|*} identity=${snapshot#*|}
+  '#{pane_id}|#{pid}:#{start_time}:#{pane_pid}:#{pane_dead}:#{pane_in_mode}|#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null) || fail target-unavailable
+IFS='|' read -r pane identity address <<<"$snapshot"
+# display-message can silently fall back to the active pane for a missing
+# target. Reject that fallback and prefix matches before touching the queue.
+[[ $target == "$pane" || $target == "$address" ]] || fail target-unavailable
 [[ $pane =~ ^%[0-9]+$ ]] || fail target-unavailable
 socket=$("$tmux_bin" display-message -p -t "$pane" '#{socket_path}') || fail target-unavailable
 [[ $identity =~ ^[0-9]+:[0-9]+:[0-9]+:0:0$ ]] || fail target-dead-or-in-mode

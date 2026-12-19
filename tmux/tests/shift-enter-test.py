@@ -36,6 +36,12 @@ def terminfo_available(term):
 
 
 def main():
+    os.environ.pop("TMUX", None)
+    os.environ.pop("TMUX_PANE", None)
+    # A terminal can leave TERMINFO pointing at an old Ghostty build.
+    bundled = Path("/Applications/Ghostty.app/Contents/Resources/terminfo")
+    if sys.platform == "darwin" and bundled.is_dir() and not terminfo_available("xterm-ghostty"):
+        os.environ["TERMINFO"] = str(bundled)
     if not terminfo_available("xterm-ghostty"):
         # Without the entry tmux refuses the client ("missing or unsuitable
         # terminal") and the keys under test never reach the pane.
