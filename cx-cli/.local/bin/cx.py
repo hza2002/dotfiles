@@ -200,7 +200,13 @@ def providers():
                        AND length(json_extract(meta, '$.authBinding.accountId')) > 0,
                        json_extract(meta, '$.usage_script.enabled') = 1
                        AND json_extract(meta, '$.usage_script.templateType') = 'official_subscription'
-                FROM providers WHERE app_type = 'codex'
+                FROM (
+                    -- Keep every ID for current-provider lookup. Bad metadata
+                    -- must not disable unrelated accounts or authorize a switch.
+                    SELECT id, name, is_current, category, sort_index, created_at,
+                           CASE WHEN json_valid(meta) THEN meta END AS meta
+                    FROM providers WHERE app_type = 'codex'
+                )
                 ORDER BY COALESCE(sort_index, 999999), created_at, id
             """).fetchall()
     except (sqlite3.Error, OSError, ValueError, AttributeError) as exc:

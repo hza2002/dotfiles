@@ -137,6 +137,17 @@ class Commands(unittest.TestCase):
         self.assertNotIn("cc-switch auth login", self.log.read_text())
         self.assertEqual(self.call("cx", "unknown").returncode, 64)
 
+    def test_malformed_provider_metadata(self):
+        self.add_account("custom", "Custom", category="custom")
+        with self.db:
+            self.db.execute("UPDATE providers SET meta = '' WHERE id = 'custom'")
+            self.db.execute("UPDATE providers SET meta = '{' WHERE id = 'provider-Pro'")
+        result = self.call("cx", "current")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "当前账号：OpenAI Apple (apple)\n可选账号：apple plus\n")
+        self.assertEqual(self.call("cx", "use", "pro").returncode, 64)
+        self.assertNotIn("provider switch", self.log.read_text())
+
     def test_option_like_provider_id(self):
         self.add_account("--help", "OpenAI Work")
         self.assertEqual(self.call("cx", "work").returncode, 0)
