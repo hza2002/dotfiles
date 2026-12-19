@@ -132,7 +132,8 @@ never track it in this repository.
   Use `command claude` or `command codex` for direct CLI operations such as
   version checks. Redirected input or output also uses the underlying CLI.
   Account operations live in the Python `cx-cli` Stow package. `cx` shows quotas and offers
-  re-login when an account has expired; `cx use <pro|plus|apple>` switches
+  re-login when an account has expired. Use `cx current` to discover this
+  machine's official account selectors. `cx use <account>` switches
   directly and checks quota if switching or restarting fails.
   Prefer native cc-switch commands over extracting credentials or generating
   custom provider profiles. Distinguish global `provider switch` from

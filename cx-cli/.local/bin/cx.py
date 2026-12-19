@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Query Codex quotas and switch CC Switch providers."""
 import fcntl
+import hashlib
 import json
 import math
 import os
 import re
+import shlex
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -12,18 +15,19 @@ import termios
 import time
 import tty
 import unicodedata
-from contextlib import ExitStack
-from pathlib import Path
+from contextlib import ExitStack, closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import NamedTuple
 
-ACCOUNTS = {key: "OpenAI " + key.title() for key in ("pro", "plus", "apple")}
 PROVIDER = ["cc-switch", "--app", "codex", "provider"]
 RESTART = ["codex", "app-server", "daemon", "restart"]
 USAGE = """用法：
-  cx [pro|plus|apple]   实时查询额度，默认逐个查询全部账号
+  cx [账号]             实时查询额度，默认逐个查询全部账号
   cx current            查看当前账号
   cx use <账号>         切换账号并重启 app-server
 
+账号可用 CC Switch 供应商名、去掉 OpenAI 前缀的简称或 id:<供应商 ID>。
 查询和切换前请关闭 CC Switch 图形界面。
 诊断日志：~/.local/state/cx/events-*.jsonl"""
 
@@ -99,9 +103,13 @@ def diagnostic(text, code=31):
     print(color(text, code, sys.stderr), file=sys.stderr)
 
 
+def display_width(text):
+    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
+
+
 def cell(value, width, right=True):
     text = str(value)
-    used = sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
+    used = display_width(text)
     padding = " " * (width - used)
     return padding + text if right else text + padding
 
@@ -145,20 +153,66 @@ def capture(args):
     return subprocess.run(args, capture_output=True, text=True, pass_fds=child_lock(args))
 
 
+class Account(NamedTuple):
+    id: str
+    name: str
+    managed: bool
+    selector: str = ""
+
+    @property
+    def alias(self):
+        return re.sub(r"^openai\s+", "", self.name.strip(), flags=re.I).casefold() or self.id
+
+    @property
+    def log_id(self):
+        return hashlib.sha256(self.id.encode()).hexdigest()[:10]
+
+
+def matches(accounts, key):
+    if key.startswith("id:"):
+        return [a for a in accounts if a.id == key[3:]]
+    return [a for a in accounts if key == a.id or key.casefold() in (a.name.casefold(), a.alias)]
+
+
+def selector(accounts, account):
+    key = account.alias
+    if (key in {"use", "all", "current", "help", "-h", "--help"} or key.startswith("id:")
+            or len(matches(accounts, key)) != 1):
+        return "id:" + account.id
+    return key
+
+
 def providers():
-    result = capture(PROVIDER + ["list"])
-    event("provider_list", returncode=result.returncode)
-    if result.returncode:
-        raise Failure(result.stderr.strip() or "读取服务商列表失败")
-    ids = {}
-    current = None
-    for line in result.stdout.splitlines():
-        fields = line.split("┆")
-        if len(fields) >= 4:
-            ids[fields[2].strip()] = fields[1].strip()
-        if line.startswith("→ Current:"):
-            current = line.partition(":")[2].strip()
-    return ids, current
+    """Read only provider metadata. 'provider list' has no JSON or account bindings."""
+    override = os.getenv("CC_SWITCH_CONFIG_DIR", "")
+    home = Path(os.getenv("CC_SWITCH_TEST_HOME") or Path.home())
+    root = Path(override) if override.strip() else home / ".cc-switch"
+    try:
+        prefs = root / "settings.json"
+        local = json.loads(prefs.read_text()).get("currentProviderCodex") if prefs.exists() else None
+        uri = (root / "cc-switch.db").absolute().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            rows = db.execute("""
+                SELECT id, name, is_current, category = 'official',
+                       json_extract(meta, '$.providerType') = 'codex_oauth'
+                       AND json_extract(meta, '$.authBinding.source') = 'managed_account'
+                       AND json_extract(meta, '$.authBinding.authProvider') = 'codex_oauth'
+                       AND length(json_extract(meta, '$.authBinding.accountId')) > 0,
+                       json_extract(meta, '$.usage_script.enabled') = 1
+                       AND json_extract(meta, '$.usage_script.templateType') = 'official_subscription'
+                FROM providers WHERE app_type = 'codex'
+                ORDER BY COALESCE(sort_index, 999999), created_at, id
+            """).fetchall()
+    except (sqlite3.Error, OSError, ValueError, AttributeError) as exc:
+        raise Failure(f"无法读取 CC Switch 账号配置（{exc}）") from exc
+    current = local if any(r[0] == local for r in rows) else next((r[0] for r in rows if r[2]), None)
+    # A native subscription reads the live login, regardless of the card queried.
+    accounts = [
+        Account(pid, name, bool(managed))
+        for pid, name, _, official, managed, native in rows
+        if official and (managed or (pid == current and native))
+    ]
+    return [a._replace(selector=selector(accounts, a)) for a in accounts], current
 
 
 def gui_closed(action):
@@ -186,9 +240,8 @@ class SwitchFailure(Failure):
         self.switched = switched
 
 
-def restart_server(context, name):
-    account = next(key for key, provider in ACCOUNTS.items() if provider == name)
-    retry = f"运行 cx use {account} 重试"
+def restart_server(context, account):
+    retry = f"运行 cx use {shlex.quote(account.selector)} 重试"
     try:
         if run_visible(RESTART, "restart"):
             try:
@@ -220,34 +273,34 @@ def restart_pending():
     return True
 
 
-def restart_after_switch(name):
+def restart_after_switch(account):
+    name = account.name
     try:
-        restart_server(f"已切换到 {name}", name)
+        restart_server(f"已切换到 {name}", account)
     except Failure as exc:
         raise SwitchFailure(str(exc), switched=True) from exc
     print(f"已切换到 {name}，app-server 已重启")
 
 
-def switch(name, restart):
+def switch(account):
     gui_closed("切换服务商")
     mark_restart_pending()
-    if not run_visible(PROVIDER + ["switch", name], "switch", name):
-        raise SwitchFailure("切换服务商失败：" + name, switched=False)
-    if restart:
-        restart_after_switch(name)
+    if not run_visible(PROVIDER + ["switch", "--", account.id], "switch", account.log_id):
+        raise SwitchFailure("切换服务商失败：" + account.name, switched=False)
+    restart_after_switch(account)
 
 
-def quota(provider_id, name):
+def quota(account):
     start = time.monotonic()
-    fields = {"account": name.split()[-1].lower()}
+    fields = {"account": account.log_id}
     event("quota", **fields, outcome="started")
     outcome = "query_failed"
     try:
         gui_closed("查询额度")
-        result = capture(PROVIDER + ["quota", provider_id, "--json"])
+        result = capture(PROVIDER + ["quota", "--json", "--", account.id])
         fields["returncode"] = result.returncode
         outcome = "invalid_response"
-        data = parse_quota(result, name)
+        data = parse_quota(result, account.name)
         reason = error(data)
         if not reason:
             outcome = "ok"
@@ -315,16 +368,18 @@ def footer():
     print(f"查询于 {datetime.now():%H:%M:%S} · 本地时间")
 
 
-def summary(ids, current):
+def summary(accounts, current):
+    width = max(8, 2 + max(display_width(a.selector) for a in accounts))
     failures = []
-    print(cell("  账号", 8, False), "5小时剩余", "距重置", "7天剩余", "距重置", "重置额度", sep="  ")
+    print(cell("  账号", width, False), "5小时剩余", "距重置", "7天剩余", "距重置", "重置额度", sep="  ")
     now = time.time()
-    for key, name in ACCOUNTS.items():
-        active = ids[name] == current
-        label = cell(("* " if active else "  ") + key, 8, False)
+    for account in accounts:
+        key = account.selector
+        active = account.id == current
+        label = cell(("* " if active else "  ") + key, width, False)
         expired = False
         try:
-            data = quota(ids[name], name)
+            data = quota(account)
             if error(data):
                 expired = data["status"] == "login_expired"
                 raise Failure()
@@ -332,15 +387,15 @@ def summary(ids, current):
             line = "  ".join((h5, reset5, d7, reset7, cell(count, 8)))
         except (Failure, ValueError, KeyError, TypeError, AttributeError) as exc:
             if not isinstance(exc, Failure):
-                event("render", account=key, outcome="invalid_response")
+                event("render", account=account.log_id, outcome="invalid_response")
             line = color("登录已过期", 33) if expired else color("查询失败", 31)
-            failures.append((key, expired))
+            failures.append((key, expired and account.managed))
         print(color(label, 36) if active else label, line, sep="  ")
     print()
     footer()
     for key, expired in failures:
         action = "重新登录" if expired else "查看错误详情"
-        print(f"运行 cx {key} 可{action}。")
+        print(f"运行 cx {shlex.quote(key)} 可{action}。")
     return int(bool(failures))
 
 
@@ -356,25 +411,26 @@ def confirm(name):
         print(file=sys.stderr)
 
 
-def relogin(name, provider_id, data, *, active):
+def relogin(account, data, *, active):
+    if not account.managed:
+        return None
     kind = (data.get("target") or {}).get("kind") or {}
     account_id = kind.get("account_id")
     if data["status"] != "login_expired" or not isinstance(account_id, str) or not account_id.strip():
         return None
     login = ["cc-switch", "auth", "login", "-a", "codex", "--account-id", account_id]
     if not sys.stdin.isatty():
-        key = next(key for key, provider in ACCOUNTS.items() if provider == name)
-        raise Failure(f"请在交互终端运行 cx {key} 重新登录")
+        raise Failure(f"请在交互终端运行 cx {shlex.quote(account.selector)} 重新登录")
     gui_closed("重新登录")
-    if not confirm(name):
-        event("login", account=name, outcome="declined")
+    if not confirm(account.name):
+        event("login", account=account.log_id, outcome="declined")
         return None
     gui_closed("重新登录")
     if active:
         mark_restart_pending()
-    if not run_visible(login, "login", name):
+    if not run_visible(login, "login", account.log_id):
         raise Failure("重新登录失败")
-    data = quota(provider_id, name)
+    data = quota(account)
     verification = error(data)
     if verification:
         diagnostic("cx: " + verification)
@@ -382,12 +438,13 @@ def relogin(name, provider_id, data, *, active):
     return data
 
 
-def detail(name, provider_id, active):
-    data = quota(provider_id, name)
+def detail(account, active):
+    name = account.name
+    data = quota(account)
     reason = error(data)
     if reason:
         diagnostic("cx: " + reason, 33 if data["status"] == "login_expired" else 31)
-        data = relogin(name, provider_id, data, active=active)
+        data = relogin(account, data, active=active)
         if data is None:
             return 1
     h5, reset5, d7, reset7, count = values(data, time.time())
@@ -397,7 +454,7 @@ def detail(name, provider_id, active):
     for credit in credits.get("credits") or []:
         print(f"    - {credit['title']}，到期时间 {stamp(credit.get('expiresAt'), '%Y-%m-%d %H:%M')}")
     if reason and active:
-        restart_server("重新登录已验证", name)
+        restart_server("重新登录已验证", account)
         print("app-server 已使用新登录凭据重启")
     footer()
     return 0
@@ -439,8 +496,8 @@ def main(args):
             _journal_failed = True
             diagnostic("cx: 本次诊断日志不可用", 33)
         command = args[0].lower() if args else "all"
-        if command not in (*ACCOUNTS, "all", "current", "use", "use-provider"):
-            command = "other"
+        if command not in ("all", "current", "use"):
+            command = "detail"
         event("command", command=command, outcome="started",
               wait_ms=int((time.monotonic() - started) * 1000))
         code = 1
@@ -457,72 +514,69 @@ def main(args):
 
 
 def run(args):
-    if len(args) == 2 and args[0] == "use-provider" and args[1] in ("DeepSeek", "Rutaceae", "h3c"):
-        switch(args[1], restart=False)
-        return 0
     switching = args[:1] == ["use"]
     if switching:
         args = args[1:]
-        if not args:
-            print(USAGE, file=sys.stderr)
-            return 64
-    if len(args) > 1:
+    if len(args) > 1 or (switching and not args):
         print(USAGE, file=sys.stderr)
         return 64
-    key = args[0].lower() if args else ""
-    show_current = not switching and key == "current"
-    show_all = not switching and key in ("", "all")
-    if key.startswith("openai "):
-        key = key[7:]
-    if not (show_current or show_all or key in ACCOUNTS):
-        diagnostic(f"cx: 未知账号 {args[0]}（可选 pro、plus、apple）")
-        return 64
-    ids, current = providers()
-    active_key = next((key for key, name in ACCOUNTS.items() if ids.get(name) == current and current), "other")
-    event("current", account=active_key)
-    if show_current:
-        label = next((f"{name} ({key})" for key, name in ACCOUNTS.items()
-                      if name in ids and ids[name] == current), "未知（不属于 pro、plus、apple）")
-        print(f"当前账号：{color(label, 36)}\n可选账号：pro plus apple")
+
+    accounts, current = providers()
+    active = next((a for a in accounts if a.id == current), None)
+    event("current", account=active.log_id if active else "other")
+    key = args[0] if args else "all"
+    if not switching and key == "current":
+        label = active.name if active else "未选中可用的官方账号"
+        if active and active.selector != active.name:
+            label += f" ({active.selector})"
+        print(f"当前账号：{color(label, 36)}")
+        print("可选账号：" + " ".join(shlex.quote(a.selector) for a in accounts))
         return 0
-    for name in ACCOUNTS.values() if show_all else [ACCOUNTS[key]]:
-        if name not in ids:
-            raise Failure("找不到服务商：" + name)
-    if show_all:
-        return summary(ids, current)
-    name = ACCOUNTS[key]
-    active = ids[name] == current
+    if not accounts:
+        raise Failure("请在 CC Switch 中绑定 Codex 官方账号，或为当前原生登录启用官方订阅用量查询")
+    if not switching and key == "all":
+        return summary(accounts, current)
+    found = matches(accounts, key)
+    if len(found) != 1:
+        if found:
+            diagnostic("cx: 账号重名，请指定供应商 ID：" + " ".join(shlex.quote("id:" + a.id) for a in found))
+        else:
+            diagnostic("cx: 未知账号，请用 cx current 查看可选账号")
+        return 64
+
+    account = found[0]
+    active = account.id == current
     if not switching:
         try:
-            return detail(name, ids[name], active)
+            return detail(account, active)
         except (ValueError, KeyError, TypeError, AttributeError):
-            event("render", account=key, outcome="invalid_response")
+            event("render", account=account.log_id, outcome="invalid_response")
             raise
     if active and not restart_pending():
-        print(f"当前已是 {name}，无需重启 app-server")
+        print(f"当前已是 {account.name}，无需重启 app-server")
         return 0
     try:
         if active:
             gui_closed("重试重启 app-server")
-            restart_after_switch(name)
+            restart_after_switch(account)
         else:
-            switch(name, restart=True)
+            switch(account)
     except SwitchFailure as exc:
         diagnostic(f"cx: {exc}")
-        data = quota(ids[name], name)
+        data = quota(account)
         if data["status"] != "login_expired":
             reason = error(data)
             if reason:
                 diagnostic("cx: " + reason)
             return 1
         diagnostic("cx: 目标账号登录已过期", 33)
-        if relogin(name, ids[name], data, active=exc.switched) is None:
+        if relogin(account, data, active=exc.switched) is None:
             return 1
         if exc.switched:
-            restart_server("重新登录已验证", name)
+            restart_server("重新登录已验证", account)
             print("app-server 已使用新登录凭据重启")
         else:
-            switch(name, restart=True)
+            switch(account)
     return 0
 
 

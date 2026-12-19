@@ -2,6 +2,7 @@
 import json
 import os
 import runpy
+import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -24,16 +25,12 @@ with open(os.environ["LOG"], "a") as out:
     print(cmd, *args, file=out)
 mode = os.environ.get("MODE")
 logged_in = Path(os.environ["LOG"] + ".login").exists()
-provider = Path(os.environ["LOG"] + ".provider")
+provider = Path.home() / ".cc-switch/settings.json"
 if cmd == "pgrep":
     sys.exit(0 if mode == "gui" else 2 if mode == "pgrep-error" else 1)
 if cmd == "codex":
     sys.exit(int(mode == "restart-error" or (mode == "restart-expired" and not logged_in)))
-if "list" in args:
-    for key in ("Pro", "Plus", "Apple"):
-        print(f"│   ┆ provider-{key} ┆ OpenAI {key} ┆ N/A │")
-    print("→ Current:", provider.read_text() if provider.exists() else "provider-Apple")
-elif "quota" in args:
+if args[:4] == ["--app", "codex", "provider", "quota"]:
     if mode in ("overlap", "kill-overlap"):
         guard = Path(os.environ["LOG"] + ".busy")
         guard.mkdir()
@@ -68,17 +65,17 @@ elif "quota" in args:
         sys.exit(0)
     if mode in ("expired", "switch-expired", "restart-expired", "bad-verification") and not logged_in:
         print(json.dumps({"status":"login_expired","error":"Codex OAuth token unavailable: Refresh Token 失效或已过期",
-              "target":{"kind":{"account_id":args[4].replace("provider-", "auth-")}}}))
+              "target":{"kind":{"account_id":args[-1].replace("provider-", "auth-")}}}))
         sys.exit(0)
     print(json.dumps({"status":"ok","result":{"quota":{"success":True}}}))
-elif "login" in args:
+elif args[:2] == ["auth", "login"]:
     Path(os.environ["LOG"] + ".login").touch()
-elif "switch" in args:
+elif args[:4] == ["--app", "codex", "provider", "switch"]:
     print("switch progress")
     if mode in ("switch-error", "ambiguous") or (mode in ("switch-expired", "bad-verification") and not logged_in):
         sys.exit(1)
     if mode in ("restart-error", "interrupt-switch") or provider.exists():
-        provider.write_text("provider-" + args[-1].removeprefix("OpenAI "))
+        provider.write_text(json.dumps({"currentProviderCodex": args[-1]}))
     if mode == "interrupt-switch":
         os.kill(os.getppid(), signal.SIGKILL)
 else:
@@ -97,6 +94,26 @@ class Commands(unittest.TestCase):
             path.chmod(0o755)
         self.env = dict(os.environ, HOME=tmp.name, PATH=tmp.name + ":" + os.environ["PATH"], LOG=str(self.log))
 
+        self.env.pop("CC_SWITCH_CONFIG_DIR", None)
+        self.env.pop("CC_SWITCH_TEST_HOME", None)
+        self.root = Path(tmp.name) / ".cc-switch"
+        self.root.mkdir()
+        self.db = sqlite3.connect(self.root / "cc-switch.db")
+        self.addCleanup(self.db.close)
+        self.db.execute("""CREATE TABLE providers (
+            id TEXT, name TEXT, app_type TEXT, category TEXT, meta TEXT,
+            is_current INTEGER, sort_index INTEGER, created_at INTEGER)""")
+        for key in ("Pro", "Plus", "Apple"):
+            self.add_account("provider-" + key, "OpenAI " + key, key == "Apple")
+
+    def add_account(self, pid, name, active=False, *, category="official", meta=None):
+        if meta is None:
+            meta = {"providerType": "codex_oauth", "authBinding": {
+                "source": "managed_account", "authProvider": "codex_oauth", "accountId": "auth-" + pid}}
+        self.db.execute("INSERT INTO providers VALUES (?, ?, 'codex', ?, ?, ?, NULL, NULL)",
+                        (pid, name, category, json.dumps(meta), active))
+        self.db.commit()
+
     def call(self, *args, mode=""):
         self.log.write_text("")
         return subprocess.run([BIN / args[0], *args[1:]], env=dict(self.env, MODE=mode),
@@ -111,14 +128,96 @@ class Commands(unittest.TestCase):
         width = lambda line: sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in line)
         self.assertTrue(all(width(row) == width(header) for row in rows))
         self.assertEqual([s[:8].strip() for s in result.stdout.splitlines()[1:4]],
-                         ["pro", "plus", "* apple"])
-        self.assertEqual(self.call("cx", "current").stdout, "当前账号：OpenAI Apple (apple)\n可选账号：pro plus apple\n")
+                         ["* apple", "plus", "pro"])
+        self.assertEqual(self.call("cx", "current").stdout, "当前账号：OpenAI Apple (apple)\n可选账号：apple plus pro\n")
         result = self.call("cx", "apple", mode="expired")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "")
         self.assertIn("cx apple", result.stderr)
         self.assertNotIn("cc-switch auth login", self.log.read_text())
         self.assertEqual(self.call("cx", "unknown").returncode, 64)
+
+    def test_option_like_provider_id(self):
+        self.add_account("--help", "OpenAI Work")
+        self.assertEqual(self.call("cx", "work").returncode, 0)
+        self.assertIn("provider quota --json -- --help", self.log.read_text())
+        self.assertEqual(self.call("cx", "use", "work").returncode, 0)
+        self.assertIn("provider switch -- --help", self.log.read_text())
+
+    def test_provider_order(self):
+        with self.db:
+            self.db.execute("UPDATE providers SET sort_index = 1 WHERE id = 'provider-Pro'")
+            self.db.execute("UPDATE providers SET created_at = 2 WHERE id = 'provider-Apple'")
+            self.db.execute("UPDATE providers SET created_at = 1 WHERE id = 'provider-Plus'")
+        self.assertIn("可选账号：pro plus apple", self.call("cx", "current").stdout)
+
+    def test_native_login(self):
+        self.db.execute("DELETE FROM providers")
+        self.add_account("custom", "OpenAI Fake", category="custom", meta={})
+        self.add_account("native", "native-login", True, meta={
+            "usage_script": {"enabled": True, "templateType": "official_subscription"}})
+        self.add_account("other", "other", meta={
+            "usage_script": {"enabled": True, "templateType": "official_subscription"}})
+        result = self.call("cx")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("* native-login", result.stdout)
+        self.assertEqual(self.log.read_text().count("provider quota"), 1)
+        self.assertIn("provider quota --json -- native", self.log.read_text())
+        self.assertEqual(self.call("cx", "use", "native-login").returncode, 0)
+        self.assertNotIn("provider switch", self.log.read_text())
+        self.assertEqual(self.call("cx", "use", "other").returncode, 64)
+        self.assertNotIn("provider switch", self.log.read_text())
+
+    def test_duplicate_alias_and_config_override(self):
+        self.add_account("work", "PLUS")
+        self.assertIn("id:work", self.call("cx", "current").stdout)
+        self.assertEqual(self.call("cx", "use", "plus").returncode, 64)
+        self.assertNotIn("provider switch", self.log.read_text())
+        self.assertEqual(self.call("cx", "use", "work").returncode, 0)
+        self.assertIn("provider switch -- work", self.log.read_text())
+        self.env["CC_SWITCH_CONFIG_DIR"] = str(self.root / "absent")
+        self.assertEqual(self.call("cx").returncode, 1)
+        self.assertFalse((self.root / "absent").exists())
+
+    def test_id_collision_and_reserved_name(self):
+        self.add_account("plus", "current")
+        result = self.call("cx", "current")
+        self.assertIn("id:plus", result.stdout)
+        self.assertIn("id:provider-Plus", result.stdout)
+        self.assertEqual(self.call("cx", "use", "plus").returncode, 64)
+        self.assertNotIn("provider switch", self.log.read_text())
+        result = self.call("cx", "use", "id:provider-Plus", mode="restart-error")
+        self.assertIn("cx use id:provider-Plus", result.stderr)
+        self.assertIn("provider switch -- provider-Plus", self.log.read_text())
+        self.assertEqual(self.call("cx", "id:plus").returncode, 0)
+        self.assertIn("provider quota --json -- plus", self.log.read_text())
+
+    def test_empty(self):
+        self.db.execute("DELETE FROM providers")
+        self.add_account("only", "OpenAI Official", True, meta={})
+        self.assertEqual(self.call("cx").returncode, 1)
+        self.assertNotIn("provider quota", self.log.read_text())
+        self.assertNotIn("provider switch", self.log.read_text())
+
+    def test_two_managed_accounts(self):
+        self.db.execute("DELETE FROM providers")
+        self.add_account("one", "OpenAI Work", True)
+        self.add_account("two", "个人 账号")
+        self.add_account("extra", "OpenAI Unrelated", category="custom", meta={})
+        (self.root / "settings.json").write_text(json.dumps({"currentProviderCodex": "two"}))
+        self.assertIn("当前账号：个人 账号", self.call("cx", "current").stdout)
+        result = self.call("cx")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("* 个人 账号", result.stdout)
+        self.assertEqual(self.log.read_text().count("provider quota"), 2)
+        self.assertNotIn("extra", self.log.read_text())
+        self.assertEqual(self.call("cx", "use", "WORK").returncode, 0)
+        self.assertIn("provider switch -- one", self.log.read_text())
+        self.assertIn("OpenAI Work", self.call("cx", "current").stdout)
+        self.assertEqual(self.call("cx", "OpenAI Work").returncode, 0)
+        self.assertIn("provider quota --json -- one", self.log.read_text())
+        (self.root / "settings.json").write_text(json.dumps({"currentProviderCodex": "deleted"}))
+        self.assertIn("OpenAI Work", self.call("cx", "current").stdout)
 
     def test_concurrent_queries(self):
         env = dict(self.env, MODE="overlap")
@@ -178,20 +277,21 @@ class Commands(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(journal.stat().st_mode), 0o600)
             contents.append(journal.read_text())
         raw = "".join(contents)
-        for secret in ("progress noise", "timeout", "auth-Plus", "provider-Plus"):
+        for secret in ("OpenAI Plus", "progress noise", "timeout", "auth-Plus", "provider-Plus"):
             self.assertNotIn(secret, raw)
         events = list(map(json.loads, raw.splitlines()))
         quota_events = [event for event in events
                         if event["event"] == "quota" and event["outcome"] != "started"]
-        self.assertEqual([(event["account"], event["outcome"], event["returncode"])
+        self.assertEqual(len({event["account"] for event in quota_events}), 1)
+        self.assertEqual([(event["outcome"], event["returncode"])
                           for event in quota_events],
-                         [("plus", "ok", 0), ("plus", "network_error", 0),
-                          ("plus", "login_expired", 0), ("plus", "access_rejected", 0),
-                          ("plus", "ok", 0)])
+                         [("ok", 0), ("network_error", 0),
+                          ("login_expired", 0), ("access_rejected", 0),
+                          ("ok", 0)])
         self.assertTrue(all(event["duration_ms"] >= 0 for event in quota_events))
-        self.assertEqual([(event["account"], event["outcome"])
+        self.assertEqual([event["outcome"]
                           for event in events if event["event"] == "render"],
-                         [("plus", "invalid_response")])
+                         ["invalid_response"])
 
     def test_journal_retention(self):
         state = Path(self.env["HOME"]) / ".local/state/cx"
@@ -262,8 +362,6 @@ class Commands(unittest.TestCase):
                 self.assertNotIn("daemon restart", log)
         self.call("cx", "use", "plus")
         self.assertNotIn("provider switch", self.log.read_text())
-        self.assertEqual(self.call("cx", "use-provider", "DeepSeek").returncode, 0)
-        self.assertNotIn("codex app-server", self.log.read_text())
 
     def test_use_retries_a_pending_restart(self):
         result = self.call("cx", "use", "plus", mode="restart-error")
@@ -296,11 +394,9 @@ class Commands(unittest.TestCase):
 
     def test_switch_to_another_account_completes_a_pending_restart(self):
         self.assertEqual(self.call("cx", "use", "plus", mode="restart-error").returncode, 1)
-        self.assertEqual(self.call("cx", "use-provider", "DeepSeek").returncode, 0)
-        self.assertNotIn("daemon restart", self.log.read_text())
         self.assertEqual(self.call("cx", "use", "pro").returncode, 0)
         log = self.log.read_text()
-        self.assertIn("provider switch OpenAI Pro", log)
+        self.assertIn("provider switch -- provider-Pro", log)
         self.assertIn("daemon restart", log)
         self.assertEqual(self.call("cx", "use", "pro").returncode, 0)
         self.assertNotIn("daemon restart", self.log.read_text())
@@ -338,12 +434,12 @@ class Commands(unittest.TestCase):
         self.assertTrue(output.startswith("OpenAI Apple [当前账号]".encode()))
         log = self.log.read_text()
         self.assertIn("auth login -a codex --account-id auth-Apple", log)
-        self.assertEqual(log.count("provider quota provider-Apple"), 2)
+        self.assertEqual(log.count("provider quota --json -- provider-Apple"), 2)
         self.assertIn("codex app-server daemon restart", log)
 
     def test_incomplete_verification(self):
         self.interactive_login(["use", "plus"], "bad-verification", expected_status=1)
-        self.assertEqual(self.log.read_text().count("provider switch OpenAI Plus"), 1)
+        self.assertEqual(self.log.read_text().count("provider switch -- provider-Plus"), 1)
         self.assertNotIn("daemon restart", self.log.read_text())
 
     def test_interactive_switch_recovery(self):
@@ -353,8 +449,8 @@ class Commands(unittest.TestCase):
             self.interactive_login(["use", "plus"], mode)
             log = self.log.read_text()
             self.assertEqual(log.count("auth login -a codex --account-id auth-Plus"), 1)
-            self.assertEqual(log.count("provider quota provider-Plus"), 2)
-            self.assertEqual(log.count("provider switch OpenAI Plus"), 2 if mode == "switch-expired" else 1)
+            self.assertEqual(log.count("provider quota --json -- provider-Plus"), 2)
+            self.assertEqual(log.count("provider switch -- provider-Plus"), 2 if mode == "switch-expired" else 1)
             self.assertEqual(log.count("codex app-server daemon restart"), 2 if mode == "restart-expired" else 1)
 
 
