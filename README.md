@@ -210,6 +210,19 @@ One Zsh package contains the integrations for all of them.
 | Node.js | Use fnm when the device needs per-project version selection. Install the required Node versions and verify selection at shell startup and on directory changes. |
 | Rust | Install rustup and the project toolchain. On macOS, optionally install mbx and run `mbx setup` after reviewing target protection. Verify with `zsh -lc 'whence -a cargo; cargo -V; mbx doctor'` and `zsh -c 'whence -a cargo'`. |
 
+For Maven, run `jenv enable-plugin maven` and `jenv rehash` once in an
+interactive Zsh session. Confirm `command -v mvn` points to the jenv shim.
+Check `mvn -o --version` inside a project and outside it. The shim selects the
+JDK at invocation time, including after `cd` in a non-interactive shell.
+
+Project wrappers such as `./mvnw` and `./gradlew` bypass the shims. Use
+`jenv exec ./mvnw` to pass the project JDK to a wrapper. For Gradle, choose a
+[compatible runtime](https://docs.gradle.org/current/userguide/compatibility.html)
+for the wrapper version and use a Java toolchain for older compile targets.
+For example, with JDK 27 registered and a compatible Gradle version, use
+`JENV_VERSION=27 jenv exec ./gradlew build`. This can run Gradle on JDK 27
+while the project's toolchain compiles with JDK 8.
+
 Before the first mbx build, add checkouts that run binaries from
 `target/release` to [`target.keep`](https://mr-boxington.jdx.dev/managed-targets#keep-or-evict-specific-checkouts).
 mbx can move the entire target directory and leave a symlink. Keep per-device
