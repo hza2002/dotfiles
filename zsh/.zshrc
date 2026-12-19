@@ -1,6 +1,5 @@
-########################## 🔽 ENV 🔽 ###########################
-# EDITOR / ZSH_OS / project *_HOME live in .zshenv (visible to all shells).
-# brew shellenv / PATH live in .zprofile (login-time, inherited by tmux).
+########################## 🔽 TERMINAL 🔽 ######################
+# Interactive behavior, plugins, aliases and completion belong here.
 if GPG_TTY=$(tty 2>/dev/null); then
   export GPG_TTY
 else
@@ -11,7 +10,7 @@ fi
 if [[ -n "$SSH_TTY" || -n "$SSH_CONNECTION" || -n "$TMUX" ]]; then
   export PINENTRY_USER_DATA=curses
 fi
-########################## 🔼 ENV 🔼 ###########################
+########################## 🔼 TERMINAL 🔼 ######################
 
 ########################## 🔽 OH MY ZSH 🔽 #####################
 export ZSH="$HOME/.oh-my-zsh" # Path to oh-my-zsh installation.
@@ -19,6 +18,10 @@ ZSH_CACHE_DIR="${ZSH_CACHE_DIR:-$ZSH/cache}"
 export ZSH_COMPDUMP="$ZSH_CACHE_DIR/.zcompdump-$HOST-$ZSH_VERSION"
 typeset -U fpath
 typeset +x FPATH # Function lookup is shell-local; do not duplicate it in nested shells.
+# Oh My Zsh runs compinit. Nested shells need the Homebrew completions too.
+if [[ $ZSH_OS == Darwin && -d ${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh/site-functions ]]; then
+  fpath=("${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh/site-functions" "$fpath[@]")
+fi
 zstyle ':omz:update' mode reminder # Updates remain an explicit command.
 plugins=( # https://github.com/ohmyzsh/ohmyzsh/wiki/Plugins
   # Silent
@@ -85,7 +88,7 @@ SHELLPROXY_URL="$HOST_IP:7890"
 SHELLPROXY_NO_PROXY="localhost,127.0.0.1"
 ########################## 🔼 NET 🔼 ###########################
 
-########################## 🔽 LOAD OTHER CONFIGS 🔽 ############
+########################## 🔽 HISTORY 🔽 #######################
 setopt HIST_IGNORE_ALL_DUPS # Remove duplicate older commands
 setopt HIST_IGNORE_SPACE    # Remove commands with leading space
 setopt EXTENDED_HISTORY     # Record timestamps in .zsh_history
@@ -110,22 +113,13 @@ function _ignore_unknown_command_history() {
 }
 autoload -Uz add-zsh-hook # Load zsh hook registration helper.
 add-zsh-hook zshaddhistory _ignore_unknown_command_history # Filter history before saving.
-(( $+commands[starship] )) && eval "$(starship init zsh)" # Customizable prompt for any shell
-# Direct non-login shells do not read .zprofile, so restore the uv default Python path.
-if whence -p uv >/dev/null; then
-  export UV_PYTHON_BIN_DIR="${UV_PYTHON_BIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin}"
-  [[ -d "$UV_PYTHON_BIN_DIR" ]] && path=("$UV_PYTHON_BIN_DIR" $path)
-fi
-typeset -U path
-# .zprofile initializes fnm for login shells; nested interactive shells need their own chpwd hook.
-if (( ! $+functions[_fnm_autoload_hook] )) && whence -p fnm >/dev/null; then
-  if fnm_env="$(fnm env --use-on-cd --shell zsh)"; then
-    eval "$fnm_env"
-    path=("$FNM_MULTISHELL_PATH/bin" "${(@)path:#${XDG_STATE_HOME:-$HOME/.local/state}/fnm_multishells/*/bin}")
-    _fnm_autoload_hook
-  fi
-  unset fnm_env
-fi
+########################## 🔼 HISTORY 🔼 #######################
+
+########################## 🔽 PROMPT 🔽 ########################
+(( $+commands[starship] )) && eval "$(starship init zsh)"
+########################## 🔼 PROMPT 🔼 ########################
+
+########################## 🔽 JAVA 🔽 ##########################
 if (( ! $+functions[jenv] && ! $+aliases[jenv] )) && whence -p jenv >/dev/null; then
   function _init_jenv() {
     local init_code
@@ -152,7 +146,9 @@ if (( ! $+functions[jenv] && ! $+aliases[jenv] )) && whence -p jenv >/dev/null; 
     lazyload "${triggers[@]}" -- _init_jenv
   }
 fi
+########################## 🔼 JAVA 🔼 ##########################
 
+########################## 🔽 CONDA 🔽 #########################
 if [[ -f "$HOME/miniconda3/bin/conda" && -x "$HOME/miniconda3/bin/conda" ]] &&
    (( ! $+functions[conda] && ! $+aliases[conda] )); then
   # Respect a different Conda installation earlier in PATH.
@@ -166,7 +162,7 @@ if [[ -f "$HOME/miniconda3/bin/conda" && -x "$HOME/miniconda3/bin/conda" ]] &&
   fi
   unset _conda_on_path
 fi
-########################## 🔼 LOAD OTHER CONFIGS 🔼 #############
+########################## 🔼 CONDA 🔼 #########################
 
 ########################## 🔽 ABBREVIATION 🔽 ###################
 # Dotfile-owned abbreviations are session-only and silent at startup.

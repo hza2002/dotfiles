@@ -95,15 +95,56 @@ for macOS disk inspection, cleanup previews, and updates to its upstream snapsho
 The Zsh package targets Zsh 5.9 or newer on macOS and Linux. macOS uses the
 system `/bin/zsh`; installing a second Homebrew Zsh is unnecessary.
 
-- [`.zshenv`](zsh/.zshenv) contains the small environment shared by every Zsh
-  invocation.
-- [`.zprofile`](zsh/.zprofile) initializes the login environment and `PATH`.
+- [`.zshenv`](zsh/.zshenv) sets quiet defaults. It loads the shared environment
+  for non-login command shells (`-c`) and interactive shells.
+- [`.zprofile`](zsh/.zprofile) loads Homebrew and the same environment for
+  login shells, after macOS `path_helper`.
+- [`environment.zsh`](zsh/.config/zsh/environment.zsh) owns tool discovery,
+  PATH precedence and project version selection.
 - [`.zshrc`](zsh/.zshrc) owns interactive behavior, plugins, aliases, key
-  bindings, and platform-specific integrations.
+  bindings, and completion.
 - [`.config/fzf`](zsh/.config/fzf) contains the fzf shell integration and
   preview script.
 - [`.config/zsh/cc-switch.zsh`](zsh/.config/zsh/cc-switch.zsh) defines the
   provider launch abbreviations.
+
+### Startup order and inheritance
+
+Login and interactive modes are independent. With normal startup enabled,
+Zsh reads the applicable files from left to right.
+
+| Invocation | `.zshenv` | `.zprofile` | `.zshrc` |
+| --- | --- | --- | --- |
+| `zsh -lic '…'` | yes | yes | yes |
+| `zsh -lc '…'` | yes | yes | no |
+| `zsh -ic '…'` | yes | no | yes |
+| `zsh -c '…'` | yes | no | no |
+
+SSH commands and GUI agents can start `zsh -c` with only system directories
+in PATH. They get the same development tools as login shells without loading
+interactive abbreviations or launch wrappers. Ordinary `zsh script.zsh`
+invocations inherit the caller's PATH. Zsh startup files do not configure
+programs launched directly by a GUI.
+
+Keep explicit project paths ahead of defaults. In particular, an active
+venv or Conda environment takes precedence over uv's default Python, and
+macOS mbx precedes rustup when installed. Homebrew completion files must
+be available before Oh My Zsh runs compinit in each interactive shell.
+
+With fnm, install a default Node and the versions your projects declare.
+Interactive shells use the native directory hook. For direct commands,
+[`fnm-exec/node`](zsh/.config/zsh/fnm-exec/node) and its npm, npx and pnpm
+links ask `fnm exec` to resolve the version at the working directory, including
+parent directories. A missing version fails the requested Node command
+while other commands such as Git keep working. No versions are installed
+by startup scripts. Outside a project, direct commands use the fnm default
+even if the parent terminal selected another version with `fnm use`.
+
+Run `stow -t "$HOME" zsh` after pulling new files. The startup tests in
+`./check zsh` use fixtures. Also check `node -v` from a project subdirectory
+in a fresh terminal and via `zsh -c` to verify the installed toolchain.
+
+### Interactive setup
 
 The shell initializes Starship when it is installed. Starship
 configuration is owned by its separate package because Yazi consumes it too.

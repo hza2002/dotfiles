@@ -18,6 +18,16 @@ linking behavior (the `check` script, `.stowrc`), or when the user explicitly
 asks for repository-wide validation. Do not commit or push unless explicitly
 asked.
 
+**Zsh startup ownership.** Keep `.zshenv` quiet. Put shared PATH and toolchain
+changes in `zsh/.config/zsh/environment.zsh`. Login shells load it from
+`.zprofile` after macOS `path_helper`. Non-login interactive shells and
+`zsh -c` load it from `.zshenv`. Keep aliases, plugins, completion and key
+bindings in `.zshrc`. Test both direct commands and login shells.
+Before adding an exception, reproduce the missing environment in a specific
+launch mode, document it beside the guard and in the README, and cover it in
+`./check zsh`. Preserve an already correct inherited PATH and tolerate absent
+optional tools.
+
 For tmux tests, clear inherited `TMUX` and `TMUX_PANE` and select a private
 test socket explicitly on every tmux invocation, including cleanup. A
 temporary `HOME` alone still allows access to the user's active server.

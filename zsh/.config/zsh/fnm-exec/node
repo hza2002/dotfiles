@@ -1,0 +1,6 @@
+#!/bin/zsh -f
+# npm, npx and pnpm link here. Keep the invoked name ($0:t) when delegating.
+# Start with -f to skip user startup files, then remove this directory from
+# PATH so a missing executable cannot dispatch back to this script.
+path=("${(@)path:#${(b)0:h}}")
+exec fnm exec --version-file-strategy recursive -- "${0:t}" "$@"

@@ -1,7 +1,4 @@
-# Loaded for every zsh invocation (interactive, non-interactive, scripts, GUI).
-# Keep this minimal: env vars only. Do NOT set PATH here — macOS /etc/zprofile
-# runs path_helper later and will reorder it. PATH belongs in .zprofile.
-
+# Quiet defaults for all shells, including scripts.
 export EDITOR="${EDITOR:-nvim}"
 case "$OSTYPE" in
   darwin*) ZSH_OS=Darwin ;;
@@ -9,3 +6,13 @@ case "$OSTYPE" in
   *) ZSH_OS="$OSTYPE" ;;
 esac
 export ZSH_OS
+
+# ZSH_EXECUTION_STRING is set for -c (including SSH and GUI agents).
+# SSH_CONNECTION also reaches child scripts that must inherit PATH unchanged.
+# Login shells load environment.zsh from .zprofile after the system profile.
+if [[ -o login && $ZSH_OS == Darwin ]]; then
+  # path_helper moves even an explicitly prepended project bin behind /usr/bin.
+  _zsh_login_path=("$path[@]")
+elif [[ ! -o login && ( -o interactive || -v ZSH_EXECUTION_STRING ) ]]; then
+  source "${ZDOTDIR:-$HOME}/.config/zsh/environment.zsh"
+fi

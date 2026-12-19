@@ -181,6 +181,7 @@ check_shell_syntax() {
   if [[ "$scope" = . || "$scope" = zsh ]]; then
     require zsh
     for file in zsh/.zshenv zsh/.zprofile zsh/.zshrc \
+      zsh/.config/zsh/environment.zsh zsh/.config/zsh/fnm-exec/node \
       zsh/.config/fzf/fzfrc.sh zsh/.config/zsh/cc-switch.zsh; do
       zsh -n "$file"
     done
@@ -205,7 +206,7 @@ check_zsh_startup() {
     USER="${USER:-dotfiles-check}"
     LOGNAME="${LOGNAME:-dotfiles-check}"
     SHELL=/bin/zsh
-    TERM=dumb
+    TERM=xterm-256color
     ZDOTDIR="$REPO_ROOT/zsh"
     XDG_STATE_HOME="$state_home"
     # /etc/zsh/zshrc compinit would dump into $ZDOTDIR, i.e. the repo: compinit
@@ -222,7 +223,13 @@ if [ "${1:-}" = env ]; then
   printf '%s\n' \
     "export FNM_MULTISHELL_PATH='$XDG_STATE_HOME/fnm_multishells/current'" \
     'export PATH="$FNM_MULTISHELL_PATH/bin:$PATH"' \
-    '_fnm_autoload_hook() { export FNM_HOOK_RAN=1; }'
+    'export FNM_HOOK_RAN=1'
+elif [ "$1" = exec ]; then
+  [ "$2 $3 $4" = "--version-file-strategy recursive --" ] || exit 2
+  shift 4
+  case ":$PATH:" in *"/fnm-exec:"*) exit 3 ;; esac
+  [ ! -f .node-version ] || exit 1
+  printf '%s\n' "$*"
 fi
 EOF
   chmod +x "$test_home/.local/bin/fnm"
@@ -243,34 +250,135 @@ function lazyload() {
 }
 EOF
 
-  for mode in -lc -ic; do
+  for mode in -ic -lic; do
     for arch in valid invalid; do
       output=$("${shell_env[@]}" EDITOR=caller-editor ZSH_OS=Unexpected \
         GPG_TTY=stale FNM_ARCH="$arch" \
-        FNM_MULTISHELL_PATH="$state_home/fnm_multishells/old" \
-        PATH="$test_home/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$state_home/fnm_multishells/old/bin" \
+        FNM_MULTISHELL_PATH="$test_home/runtime/fnm_multishells/old" \
+        PATH="$test_home/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$test_home/runtime/fnm_multishells/old/bin" \
         /bin/zsh "$mode" '
           set -e
           [[ "$EDITOR" == caller-editor && "$ZSH_OS" != Unexpected ]]
-          fnm_paths=("${(@M)path:#$XDG_STATE_HOME/fnm_multishells/*/bin}")
+          fnm_paths=("${(@M)path:#*/fnm_multishells/*/bin}")
           (( ${#fnm_paths} == 1 ))
           [[ "$fnm_paths[1]" == "$FNM_MULTISHELL_PATH/bin" ]]
           if [[ "$FNM_ARCH" == valid ]]; then
             [[ "$FNM_HOOK_RAN" == 1 ]]
           else
-            [[ "$FNM_MULTISHELL_PATH" == "$XDG_STATE_HOME/fnm_multishells/old" ]]
+            [[ "$FNM_MULTISHELL_PATH" == "$HOME/runtime/fnm_multishells/old" ]]
           fi
-          if [[ -o interactive ]]; then
-            (( ! ${+GPG_TTY} ))
-            (( ! ${+functions[cx]} && ! ${+functions[cxs]} ))
-          else
-            (( ! ${+aliases[rm]} && ! ${+functions[y]} ))
+          if [[ $ZSH_OS == Darwin && -d ${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh/site-functions ]]; then
+            site=${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh/site-functions
+            (( ${fpath[(Ie)$site]} ))
           fi
+          (( ! ${+GPG_TTY} ))
+          (( ! ${+functions[cx]} && ! ${+functions[cxs]} ))
           print -r -- ok
         ' </dev/null)
       [[ "$output" == ok ]] || return 1
     done
   done
+
+  # Direct commands get user tools without interactive aliases or launch wrappers.
+  local agent_home="$CHECK_ROOT/zsh-agent" startup_log="$CHECK_ROOT/zsh-startup.log"
+  local prefix active
+  local -a agent_env=("${shell_env[@]}" HOME="$agent_home" XDG_STATE_HOME="$agent_home/.local/state")
+  mkdir -p "$agent_home/.local/bin" "$agent_home/.local/share/uv/bin"
+  ln -s /bin/sh "$agent_home/.local/bin/agent-tool"
+  ln -s /bin/sh "$agent_home/.local/bin/uv"
+  ln -s /bin/sh "$agent_home/.local/share/uv/bin/python3"
+  printf '#!/bin/sh\nexit 1\n' >"$agent_home/.local/bin/fnm"
+  chmod +x "$agent_home/.local/bin/fnm"
+
+  for mode in -c -lc -uc; do
+    if ! "${agent_env[@]}" PATH=/usr/bin:/bin /bin/zsh "$mode" '
+      [[ $(whence -p agent-tool) == "$HOME/.local/bin/agent-tool" ]] || exit 1
+      (( ! ${+aliases[rm]} && ! ${+functions[y]} && ! ${+functions[claude]} && ! ${+functions[codex]} ))
+    ' </dev/null >"$startup_log" 2>&1 || [[ -s "$startup_log" ]]; then
+      printf 'Zsh command startup failed or emitted output (%s)\n' "$mode" >&2
+      cat "$startup_log" >&2
+      return 1
+    fi
+  done
+
+  for mode in -c -lc; do
+    "${agent_env[@]}" PATH="$agent_home/project/bin:/usr/bin:/bin" /bin/zsh "$mode" '
+      [[ $path[1] == "$HOME/project/bin" ]] || exit 1
+      [[ $(whence -p python3) == "$HOME/.local/share/uv/bin/python3" ]]
+    ' </dev/null || return 1
+  done
+
+  cp -R "$test_home/.oh-my-zsh" "$agent_home/"
+  for active in VIRTUAL_ENV CONDA_PREFIX; do
+    prefix="$agent_home/$active"
+    mkdir -p "$prefix/bin"
+    ln -s /bin/sh "$prefix/bin/python3"
+    for mode in -c -lc -ic -lic; do
+      if ! "${agent_env[@]}" "$active=$prefix" PATH="$prefix/bin:/usr/bin:/bin" /bin/zsh "$mode" '
+        [[ $(whence -p python3) == "$1/bin/python3" ]] || exit 1
+        [[ -o interactive ]] && exit 0
+        export EXPECTED_PATH="$PATH"
+        /bin/zsh -c "[[ \$PATH == \$EXPECTED_PATH ]]"
+      ' zsh "$prefix" </dev/null; then
+        printf 'Zsh changed active Python or nested PATH (%s, %s)\n' "$active" "$mode" >&2
+        return 1
+      fi
+    done
+  done
+
+  # A script invoked over SSH must keep its explicitly restricted PATH.
+  if ! "${agent_env[@]}" SSH_CONNECTION="127.0.0.1 1234 127.0.0.1 22" PATH=/usr/bin:/bin \
+    /bin/zsh /dev/stdin >"$startup_log" 2>&1 <<<'[[ $PATH == /usr/bin:/bin ]]' || [[ -s "$startup_log" ]]; then
+    printf 'Zsh script changed PATH or emitted output\n' >&2
+    cat "$startup_log" >&2
+    return 1
+  fi
+
+  # The same commands must work over SSH and in a GUI agent. Keep the fnm
+  # selection lazy so an unavailable project version only affects Node tools.
+  local default_node="$test_home/.local/share/fnm/aliases/default/bin"
+  mkdir -p "$default_node" "$test_home/missing"
+  ln -s /usr/bin/false "$default_node/node"
+  touch "$test_home/missing/.node-version"
+  for mode in -c -lc; do
+    "${shell_env[@]}" PATH="$test_home/.local/bin:/usr/bin:/bin" \
+      SSH_CONNECTION="127.0.0.1 1234 127.0.0.1 22" /bin/zsh "$mode" '
+        cd "$HOME" || exit 1
+        for tool in node npm npx pnpm; do
+          [[ $(/usr/bin/env "$tool" --version) == "$tool --version" ]] || exit 1
+        done
+        export EXPECTED_PATH=$PATH
+        /bin/zsh -c "[[ \$PATH == \$EXPECTED_PATH ]]" || exit 1
+        cd missing && ! node -v && /usr/bin/true || exit 1
+        cd .. && [[ $(node -v) == "node -v" ]]
+      ' </dev/null || return 1
+  done
+
+  # A direct agent shell may inherit only rustup. A nested shell should
+  # preserve a working PATH, including entries ahead of the Cargo shim.
+  local rust_home="$CHECK_ROOT/zsh-rust"
+  local shim="$rust_home/Library/Application Support/mbx/bin"
+  local base_path="$rust_home/.cargo/bin:/usr/bin:/bin"
+  mkdir -p "$rust_home/.cargo/bin"
+  ln -s /bin/sh "$rust_home/.cargo/bin/cargo"
+  printf '%s\n' '[[ :$PATH: == *":$HOME/.cargo/bin:"* ]] || export PATH="$HOME/.cargo/bin:$PATH"' >"$rust_home/.cargo/env"
+  "${shell_env[@]}" HOME="$rust_home" PATH="$base_path" /bin/zsh -c \
+    '[[ $(whence -p cargo) == "$HOME/.cargo/bin/cargo" ]]' || return 1
+
+  if [[ $(uname -s) == Darwin ]]; then
+    mkdir -p "$shim"
+    ln -s /bin/sh "$shim/cargo"
+    for mode in -lc -c; do
+      "${shell_env[@]}" HOME="$rust_home" PATH="/usr/bin:/bin" /bin/zsh "$mode" '
+        [[ $(whence -p cargo) == "$1/cargo" && ${path[(Ie)$HOME/.cargo/bin]} != 0 ]] || exit 1
+        export PATH="$HOME/first:$PATH"
+        [[ $(/bin/zsh -c "print -r -- \$PATH") == "$PATH" ]]
+      ' zsh "$shim" || return 1
+    done
+    "${shell_env[@]}" HOME="$rust_home" PATH="$base_path:$shim" /bin/zsh -c \
+      '[[ $(whence -p cargo) == "$1/cargo" && ${path[(i)$1]} == ${path[(I)$1]} ]]' \
+      zsh "$shim" || return 1
+  fi
 
   # Add optional CLI tools in stages. Each fresh shell sees only this bin directory.
   local cli_bin="$CHECK_ROOT/zsh-cli-bin"
@@ -397,7 +505,7 @@ EOF
   cp "$test_home/.local/bin/fnm" "$fixture_home/.fnm/fnm"
   if ! "${shell_env[@]}" HOME="$fixture_home" XDG_STATE_HOME="$fixture_home/.local/state" \
     ZSH_OS=Linux PATH="$fixture_home/.local/bin" \
-    /bin/zsh -f -c '
+    /bin/zsh -fic '
       # Always use the fixture for hook generation, even on hosts that supply
       # an earlier system fnm. The config still has to find an executable.
       fnm() { "$HOME/.fnm/fnm" "$@"; }
