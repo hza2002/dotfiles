@@ -13,6 +13,7 @@ import { usePromise } from "@raycast/utils";
 import { existsSync } from "node:fs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getRouteStatuses, switchRoute, testRouteLatency } from "./mihomo";
+import { createPendingActions } from "./pending";
 import type {
   DashboardData,
   RouteStatus,
@@ -151,9 +152,15 @@ function latencyAccessory(route: RouteStatus): { text: string }[] {
   return [{ text: `${route.delay} ms · ${age}` }];
 }
 
+function usePendingActions() {
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [runPending] = useState(() => createPendingActions(setPending));
+  return { pending, runPending };
+}
+
 export default function NetworkControl() {
   const { data, isLoading, revalidate } = usePromise(loadDashboard);
-  const [pending, setPending] = useState<Set<string>>(new Set());
+  const { pending, runPending } = usePendingActions();
 
   async function refreshStatus() {
     const toast = await showToast({
@@ -171,30 +178,24 @@ export default function NetworkControl() {
     }
   }
 
-  async function withPending(
+  function withPending(
     key: string,
     title: string,
     action: () => Promise<void>,
   ) {
-    if (pending.has(key)) return;
-    setPending((current) => new Set(current).add(key));
-    const toast = await showToast({ style: Toast.Style.Animated, title });
-    try {
-      await action();
-      await revalidate();
-      toast.style = Toast.Style.Success;
-      toast.title = `${title} completed`;
-    } catch (error) {
-      toast.style = Toast.Style.Failure;
-      toast.title = `${title} failed`;
-      toast.message = errorMessage(error);
-    } finally {
-      setPending((current) => {
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
-    }
+    return runPending(key, async () => {
+      const toast = await showToast({ style: Toast.Style.Animated, title });
+      try {
+        await action();
+        await revalidate();
+        toast.style = Toast.Style.Success;
+        toast.title = `${title} completed`;
+      } catch (error) {
+        toast.style = Toast.Style.Failure;
+        toast.title = `${title} failed`;
+        toast.message = errorMessage(error);
+      }
+    });
   }
 
   return (
@@ -340,44 +341,37 @@ function RoutePicker({
   onChanged: () => Promise<unknown>;
 }) {
   const { pop } = useNavigation();
-  const [pendingChoice, setPendingChoice] = useState<string>();
+  const { pending, runPending } = usePendingActions();
   const [latencies, setLatencies] = useState<Record<string, number>>({});
-  const [isTesting, setIsTesting] = useState(false);
-  const testingRef = useRef(false);
   const mountedRef = useRef(true);
 
   const runLatencyTest = useCallback(
-    async (showFeedback: boolean) => {
-      if (testingRef.current) return;
-      testingRef.current = true;
-      setIsTesting(true);
-      const toast = showFeedback
-        ? await showToast({
-            style: Toast.Style.Animated,
-            title: `Testing ${route.title} routes`,
-          })
-        : undefined;
+    (showFeedback: boolean) =>
+      runPending("latency", async () => {
+        const toast = showFeedback
+          ? await showToast({
+              style: Toast.Style.Animated,
+              title: `Testing ${route.title} routes`,
+            })
+          : undefined;
 
-      try {
-        const result = await testRouteLatency(route.group);
-        if (mountedRef.current) setLatencies(result);
-        if (toast) {
-          toast.style = Toast.Style.Success;
-          toast.title = `${route.title} latency updated`;
-          toast.message = `${Object.keys(result).length} routes tested`;
+        try {
+          const result = await testRouteLatency(route.group);
+          if (mountedRef.current) setLatencies(result);
+          if (toast) {
+            toast.style = Toast.Style.Success;
+            toast.title = `${route.title} latency updated`;
+            toast.message = `${Object.keys(result).length} routes tested`;
+          }
+        } catch (error) {
+          if (toast) {
+            toast.style = Toast.Style.Failure;
+            toast.title = `Could not test ${route.title} routes`;
+            toast.message = errorMessage(error);
+          }
         }
-      } catch (error) {
-        if (toast) {
-          toast.style = Toast.Style.Failure;
-          toast.title = `Could not test ${route.title} routes`;
-          toast.message = errorMessage(error);
-        }
-      } finally {
-        testingRef.current = false;
-        if (mountedRef.current) setIsTesting(false);
-      }
-    },
-    [route.group, route.title],
+      }),
+    [route.group, route.title, runPending],
   );
 
   useEffect(() => {
@@ -388,31 +382,33 @@ function RoutePicker({
     };
   }, [runLatencyTest]);
 
-  async function selectRoute(choice: string) {
-    if (pendingChoice) return;
-    setPendingChoice(choice);
-    const toast = await showToast({
-      style: Toast.Style.Animated,
-      title: `Switching ${route.title} route`,
+  function selectRoute(choice: string) {
+    return runPending("switch", async () => {
+      if (choice === route.selected) {
+        pop();
+        return;
+      }
+      const toast = await showToast({
+        style: Toast.Style.Animated,
+        title: `Switching ${route.title} route`,
+      });
+      try {
+        await switchRoute(route.group, choice);
+        await onChanged();
+        toast.style = Toast.Style.Success;
+        toast.title = `${route.title} route updated`;
+        if (mountedRef.current) pop();
+      } catch (error) {
+        toast.style = Toast.Style.Failure;
+        toast.title = `Could not switch ${route.title} route`;
+        toast.message = errorMessage(error);
+      }
     });
-    try {
-      await switchRoute(route.group, choice);
-      await onChanged();
-      toast.style = Toast.Style.Success;
-      toast.title = `${route.title} route updated`;
-      pop();
-    } catch (error) {
-      toast.style = Toast.Style.Failure;
-      toast.title = `Could not switch ${route.title} route`;
-      toast.message = errorMessage(error);
-    } finally {
-      setPendingChoice(undefined);
-    }
   }
 
   return (
     <List
-      isLoading={pendingChoice !== undefined || isTesting}
+      isLoading={pending.size > 0}
       searchBarPlaceholder={`Select ${route.title.toLowerCase()} route`}
     >
       {route.choices.map((choice) => {
@@ -439,18 +435,16 @@ function RoutePicker({
             actions={
               <ActionPanel>
                 <ActionPanel.Section>
-                  {!pendingChoice ? (
+                  {!pending.has("switch") ? (
                     <Action
                       title={selected ? "Keep Selected Route" : "Select Route"}
                       icon={selected ? Icon.CheckCircle : Icon.Switch}
-                      onAction={() =>
-                        selected ? pop() : selectRoute(choice.name)
-                      }
+                      onAction={() => selectRoute(choice.name)}
                     />
                   ) : null}
                 </ActionPanel.Section>
                 <ActionPanel.Section>
-                  {!isTesting ? (
+                  {!pending.has("latency") ? (
                     <Action
                       title="Test Route Latencies"
                       icon={Icon.Gauge}
