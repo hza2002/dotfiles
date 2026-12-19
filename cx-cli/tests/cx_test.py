@@ -172,8 +172,9 @@ class Commands(unittest.TestCase):
                 path.write_text(marker)
             result = self.call("cx", "apple")
             self.assertEqual(result.returncode, 1)
-            self.assertNotIn("codex app-server", self.log.read_text())
-            self.assertNotIn("cc-switch", self.log.read_text())
+            # On Linux, cc-switch is an argument to the GUI check (pgrep -x cc-switch).
+            for command in self.log.read_text().splitlines():
+                self.assertEqual(command.split()[0], "pgrep")
 
     def test_cc_switch_failures_remain_local_to_one_row(self):
         result = self.call("cx", mode="malformed-one")
@@ -233,7 +234,7 @@ class Commands(unittest.TestCase):
                 "usage_script":{"enabled":True, "templateType":"official_subscription"}})
             (self.root / "settings.json").write_text(json.dumps({"currentProviderCodex":key}))
             self.assertEqual(self.call("cx", key).returncode, 64)
-            self.assertNotIn("cc-switch", self.log.read_text())
+            self.assertEqual(self.log.read_text(), "")
 
     def test_malformed_provider_metadata(self):
         self.add_account("custom", "Custom", category="custom")
