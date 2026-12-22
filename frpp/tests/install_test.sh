@@ -11,18 +11,19 @@ mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/frpp" <<'STUB'
 #!/bin/sh
 set -eu
-test "$1" = client
-test "$TEST_FRPP" = loaded
-test "$LOGGER_DEFAULT_LOGGER_LEVEL" = warn
-test "$LOGGER_FRP_LOGGER_LEVEL" = warn
+test "$1" = agent
+if [ "$2" = --help ]; then exit 0; fi
+test "$2" = --env-file
+test "$3" = "$HOME/.config/frpp/agent.env"
+test -z "${TEST_FRPP:-}"
 echo 'update frpc, req: dummy'
 echo 'secretKey: hidden' >&2
 echo '  Secret: do-not-log'
-echo '2026-01-01 01:00:00 [info] pull client config success, secretKey=hidden' >&2
+echo '2026-01-01 01:00:00 [info] start visitor success, secretKey=hidden' >&2
 echo '2026-01-01 01:00:01 [warn] [client/rpc.go:13] private details' >&2
 STUB
 chmod 700 "$HOME/.local/bin/frpp"
-envfile="$HOME/.config/frpp/client.env"
+envfile="$HOME/.config/frpp/agent.env"
 echo TEST_FRPP=loaded > "$envfile"
 chmod 644 "$envfile"
 if "$installer" 2>/dev/null; then exit 1; fi
@@ -41,8 +42,8 @@ logs="$HOME/Library/Logs/frpp"
 [[ $(stat -f %Lp "$logs") == 700 ]] || exit 1
 /bin/bash "$(plutil -extract ProgramArguments.1 raw "$plist")"
 for i in {1..50}; do
-  grep -Fq '[client/rpc.go:13]' "$logs/frpp.log" 2>/dev/null && break
+  grep -Fq 'start visitor success' "$logs/frpp.log" 2>/dev/null && break
   sleep 0.05
 done
 [[ $(stat -f %Lp "$logs/frpp.log") == 600 ]] || exit 1
-[[ $(cat "$logs/frpp.log") == $'2026-01-01 01:00:00 pull client config success\n2026-01-01 01:00:01 [warn] [client/rpc.go:13]' ]] || exit 1
+[[ $(cat "$logs/frpp.log") == $'2026-01-01 01:00:00 start visitor success' ]] || exit 1

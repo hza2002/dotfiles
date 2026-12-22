@@ -1,2 +1,3 @@
 ^/tests($|/)
 ^/\.config/frpp/client\.env$
+^/\.config/frpp/agent\.env$

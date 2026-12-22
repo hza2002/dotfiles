@@ -13,8 +13,8 @@ logs="$HOME/Library/Logs/frpp"
   echo "Run stow frpp first" >&2
   exit 1
 }
-[ -s "$config/client.env" ] && [ "$(stat -f %Lp "$config/client.env")" = 600 ] || {
-  echo "Provide $config/client.env with mode 0600" >&2
+[ -s "$config/agent.env" ] && [ "$(stat -f %Lp "$config/agent.env")" = 600 ] || {
+  echo "Provide $config/agent.env with mode 0600" >&2
   exit 1
 }
 
@@ -25,18 +25,20 @@ for log in "$logs"/frpp.log* "$logs"/frpp.*.log; do
 done
 if [ ! -e "$binary" ]; then
   case "$(uname -m)" in
-    arm64) arch=arm64; digest=da9a643a9456b369af4a9dae364cfcc027675dac49c0dad5896986ff42c4a3a3 ;;
-    x86_64) arch=amd64; digest=b9c91c2d5a9056c4ef56b6ab9aa33068fe0baa62c5a81817d0e1f73eef7231a8 ;;
+    arm64) arch=arm64; digest=292d4f2b0ad575887d8083a6152f26e085f4d38f42d24feb1a44f60c694e849c ;;
+    x86_64) arch=amd64; digest=57b75e8678cfc8f44836b32335d6d0ecf1670be05f548fb633fe46f8c92803ca ;;
     *) echo "Unsupported Mac architecture" >&2; exit 1 ;;
   esac
   tmp=$(mktemp "$binary.XXXXXX")
   trap 'rm -f "$tmp"' EXIT
-  curl -fsSL "https://github.com/VaalaCat/frp-panel/releases/download/v0.1.37/frp-panel-client-darwin-$arch" -o "$tmp"
+  curl -fsSL "https://github.com/VaalaCat/frp-panel/releases/download/alpha/frp-panel-darwin-$arch" -o "$tmp"
   printf '%s  %s\n' "$digest" "$tmp" | shasum -a 256 -c -
   chmod 700 "$tmp"
   mv "$tmp" "$binary"
 fi
 [ -x "$binary" ] || { echo "Cannot execute $binary" >&2; exit 1; }
+
+"$binary" agent --help >/dev/null 2>&1 || { echo "Expected frp-panel v2 at $binary" >&2; exit 1; }
 
 tmp=$(mktemp "$plist.XXXXXX")
 trap 'rm -f "$tmp"' EXIT

@@ -128,6 +128,7 @@ check_stow_runtime_files() {
   local -a packages=(frpp gnupg nvim yazi)
   local -a runtime=(
     frpp/.config/frpp/client.env
+    frpp/.config/frpp/agent.env
     gnupg/.gnupg/private-keys-v1.d/example.key
     nvim/.config/nvim/plugin/local.lua
     nvim/.config/nvim/CHEATSHEET.md

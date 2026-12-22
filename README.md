@@ -396,23 +396,19 @@ and application icons respectively, and `ricon` requests elevated access.
 
 ### Optional frp-panel client
 
-On a Mac using frp-panel v1, run `stow frpp`. Provision the trusted shell
-assignments in `~/.config/frpp/client.env` separately with mode 0600.
-Run `~/.local/libexec/install-frpp-agent` to render the LaunchAgent and
-create the log directory. It preserves an existing `~/.local/bin/frpp`.
-On a fresh install it downloads the v0.1.37 client and checks its SHA-256.
-The launcher records only selected events and warning/error source locations in
-`~/Library/Logs/frpp` (0700, files 0600). macOS rotatelogs cycles through
-three files daily or at 5 MiB, whichever comes first. Treat logs as private.
-Credentials, tunnel configuration, logs, binaries and generated plists stay
-outside Git.
+Run `stow frpp`, then provision the private frp-panel v2 agent file at
+`~/.config/frpp/agent.env` with mode 0600. Run `~/.local/libexec/install-frpp-agent`.
+It checks for the agent command and preserves an existing executable. Fresh
+installs verify the official alpha binary against the SHA-256 for 0faaaca.
+If alpha has moved, verify the new release before updating both digests.
+The launcher records only selected events in `~/Library/Logs/frpp`.
+Keep binaries, credentials, logs and generated plists outside Git.
 
-For first registration only, run
+For first registration, run `launchctl enable "gui/$(id -u)/com.ghot.frpp"` then
 `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.ghot.frpp.plist"`.
-Verify with `launchctl print "gui/$(id -u)/com.ghot.frpp"` and check the expected
-loopback listeners. The installer leaves running sessions alone. A loaded
-agent picks up plist changes at the next login. On v0.1.37 a visitor-only
-client may need its configuration re-sent from the panel after a restart.
+The agent starts at login. Check `launchctl print "gui/$(id -u)/com.ghot.frpp"`
+and open a new tunnel session. When using Clash TUN, preserve
+`PROCESS-NAME,frpp,DIRECT` in the active profile's prepended rules.
 
 ## Yabai
 
