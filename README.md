@@ -470,6 +470,10 @@ start SketchyBar, and verify the bar and helper processes. The installer fetches
 and generated icon map are local runtime files. Stow excludes both and the
 package tests in `sketchybar/tests/`.
 
+The Wi-Fi icon uses local connection status. Opening its popup while connected
+shows the local address and gateway immediately, then queries ipwho.is for
+the public address and region. Network changes and wake events close the popup.
+
 SketchyBar's Homebrew-managed stdout and stderr remain under
 `/opt/homebrew/var/log/sketchybar`. Logs produced by this configuration are
 kept together under `~/Library/Logs/sketchybar`, with separate files for config
@@ -691,7 +695,8 @@ extensions, reads personal SSH inventories or runs `./check agent-config live`.
 Component checks cover scoped syntax and whitespace, plus links for Stow packages. SketchyBar accepts any existing `*_test.sh` stem, such as
 `caffeinate`, `temperature`, or `helper_supervisor`; `volume` additionally runs
 the shared plugin boundary tests. Use those shared tests when changing input
-handling in Wi-Fi, Yabai, or volume plugins. Test scripts remain directly
+handling in Yabai or volume plugins. Use `./check sketchybar wifi` for the
+Wi-Fi icon and popup. Test scripts remain directly
 runnable with `/bin/bash path/to/test.sh` for the smallest iteration loop.
 
 On macOS, `./check sketchybar caffeinate` verifies that all 20 events in a
