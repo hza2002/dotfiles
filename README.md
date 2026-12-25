@@ -537,10 +537,12 @@ deploy them to `~/.gemini/config/skills/`. An additional manifest pointing
 to the entire shared skills directory would bypass the per-skill switches.
 
 Stow installs an adaptive status-line adapter for the upstream agy-powerline renderer.
-Install the pinned renderer once with Node 20+ and npm:
+The adapter imports internal rendering functions, so keep the version pinned.
+Use Node 20+ and npm to install or update it, then test the adapter from the repository root.
 
 ```sh
-npm install --prefix "$HOME/.local/share/agy-renderer" --ignore-scripts --no-audit --no-fund --save-exact agy-powerline@2.1.2
+npm install --prefix "$HOME/.local/share/agy-renderer" --ignore-scripts --no-audit --no-fund --save-exact agy-powerline@3.2.0
+sh .agents/skills/agent-config/tests/agy-statusline.sh
 ```
 
 On a new machine, merge the following key into
