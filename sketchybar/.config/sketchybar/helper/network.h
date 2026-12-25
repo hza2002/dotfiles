@@ -1,12 +1,14 @@
 #pragma once
 
-#include <ifaddrs.h>
 #include <net/if.h>
-#include <net/if_dl.h>
+#include <net/if_mib.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 
 struct network {
@@ -27,28 +29,31 @@ static inline bool network_skip_interface(const char *name) {
       || strncmp(name, "utun", 4) == 0;
 }
 
-static inline bool network_collect_counters(uint64_t *in, uint64_t *out) {
-  struct ifaddrs *interfaces = NULL;
-  if (getifaddrs(&interfaces) != 0) return false;
-
+static inline void network_sum_counters(const struct ifmibdata *rows, size_t count,
+                                        uint64_t *in, uint64_t *out) {
   *in = 0;
   *out = 0;
-
-  for (struct ifaddrs *ifa = interfaces; ifa; ifa = ifa->ifa_next) {
-    if (!ifa->ifa_addr || !ifa->ifa_data) continue;
-    if (ifa->ifa_addr->sa_family != AF_LINK) continue;
-    if ((ifa->ifa_flags & IFF_UP) == 0) continue;
-    if ((ifa->ifa_flags & IFF_RUNNING) == 0) continue;
-    if ((ifa->ifa_flags & IFF_LOOPBACK) != 0) continue;
-    if (network_skip_interface(ifa->ifa_name)) continue;
-
-    const struct if_data *data = (const struct if_data *)ifa->ifa_data;
-    *in += data->ifi_ibytes;
-    *out += data->ifi_obytes;
+  for (size_t i = 0; i < count; i++) {
+    const struct ifmibdata *row = &rows[i];
+    if (!(row->ifmd_flags & IFF_UP) || !(row->ifmd_flags & IFF_RUNNING)) continue;
+    if ((row->ifmd_flags & IFF_LOOPBACK) || network_skip_interface(row->ifmd_name)) continue;
+    *in += row->ifmd_data.ifi_ibytes;
+    *out += row->ifmd_data.ifi_obytes;
   }
+}
 
-  freeifaddrs(interfaces);
-  return true;
+static inline bool network_collect_counters(uint64_t *in, uint64_t *out) {
+  // Darwin's getifaddrs exposes 32-bit byte counters. The MIB returns if_data64.
+  int mib[] = {CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFALLDATA, 0, IFDATA_GENERAL};
+  size_t size = 0;
+  if (sysctl(mib, 6, NULL, &size, NULL, 0) != 0 || !size) return false;
+
+  struct ifmibdata *rows = malloc(size);
+  if (!rows) return false;
+  bool ok = sysctl(mib, 6, rows, &size, NULL, 0) == 0 && size && size % sizeof(*rows) == 0;
+  if (ok) network_sum_counters(rows, size / sizeof(*rows), in, out);
+  free(rows);
+  return ok;
 }
 
 static inline double network_elapsed_seconds(struct timeval *start,

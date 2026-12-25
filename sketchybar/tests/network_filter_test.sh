@@ -7,36 +7,42 @@ trap 'rm -rf "$TEST_ROOT"' EXIT
 
 cat > "$TEST_ROOT/network_filter_test.c" <<'EOF'
 #include <stdio.h>
-#include <stdlib.h>
+#include <assert.h>
 
 #include "network.h"
 
-static void expect_skipped(const char *name) {
-  if (!network_skip_interface(name)) {
-    fprintf(stderr, "not ok - expected %s to be skipped\n", name);
-    exit(1);
-  }
-}
-
-static void expect_included(const char *name) {
-  if (network_skip_interface(name)) {
-    fprintf(stderr, "not ok - expected %s to be included\n", name);
-    exit(1);
-  }
-}
-
 int main(void) {
-  expect_skipped("utun0");
-  expect_skipped("utun12");
-  puts("ok - tunnel interfaces are excluded");
+  const unsigned active = IFF_UP | IFF_RUNNING;
+  struct ifmibdata rows[] = {
+    {.ifmd_name = "en0", .ifmd_flags = active},
+    {.ifmd_name = "en7", .ifmd_flags = active},
+    {.ifmd_name = "utun0", .ifmd_flags = active},
+    {.ifmd_name = "utun12", .ifmd_flags = active},
+    {.ifmd_name = "bridge0", .ifmd_flags = active},
+    {.ifmd_name = "en1", .ifmd_flags = IFF_UP},
+    {.ifmd_name = "en2", .ifmd_flags = IFF_RUNNING},
+    {.ifmd_name = "en3", .ifmd_flags = active | IFF_LOOPBACK},
+  };
+  const size_t count = sizeof(rows) / sizeof(rows[0]);
+  for (size_t i = 0; i < count; i++) {
+    rows[i].ifmd_data.ifi_ibytes = 100;
+    rows[i].ifmd_data.ifi_obytes = 200;
+  }
+  uint64_t in, out;
+  network_sum_counters(rows, count, &in, &out);
+  assert(in == 200 && out == 400);
+  puts("ok - only active physical interfaces contribute");
 
-  expect_included("en0");
-  expect_included("en7");
-  puts("ok - physical network interfaces remain included");
-
-  expect_skipped("bridge0");
-  puts("ok - existing virtual interface filtering is preserved");
-  puts("1..3");
+  rows[0].ifmd_data.ifi_ibytes = UINT32_MAX - 1000;
+  rows[0].ifmd_data.ifi_obytes = UINT32_MAX - 2000;
+  uint64_t prev_in, prev_out;
+  network_sum_counters(rows, count, &prev_in, &prev_out);
+  rows[0].ifmd_data.ifi_ibytes += 3000;
+  rows[0].ifmd_data.ifi_obytes += 5000;
+  network_sum_counters(rows, count, &in, &out);
+  assert(in - prev_in == 3000 && out - prev_out == 5000);
+  puts("ok - both byte counters cross 4 GiB without wrapping");
+  puts("1..2");
   return 0;
 }
 EOF
