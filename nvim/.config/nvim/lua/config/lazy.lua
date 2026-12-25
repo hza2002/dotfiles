@@ -25,8 +25,8 @@ local dart = flutter or vim.fn.executable("dart") == 1
 
 require("lazy").setup({
   spec = {
-    -- add LazyVim and import its plugins
-    { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    -- The news popup writes its read status to the Stow-linked lazyvim.json.
+    { "LazyVim/LazyVim", import = "lazyvim.plugins", opts = { news = { lazyvim = false } } },
     { import = "lazyvim.plugins.extras.lang.dart", cond = not vim.g.vscode and dart },
     -- import/override with your plugins
     { import = "plugins" },

@@ -364,6 +364,9 @@ inside Neovim. Editor operations can write through the Stow links, so review
 changes to `lazy-lock.json` and `lazyvim.json` before committing them.
 [lazy.nvim lockfile](https://lazy.folke.io/usage/lockfile)
 
+LazyVim's startup news popup is disabled to keep its read status out of
+`lazyvim.json`. Press `<leader>L` to open the changelog.
+
 Standalone Neovim enables Dart support if it finds Dart or Flutter at
 startup. Flutter Tools manages the language server when Flutter is available.
 For FVM, start Neovim inside the project so it can resolve
