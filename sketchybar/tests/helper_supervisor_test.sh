@@ -10,6 +10,20 @@ fail() {
   exit 1
 }
 
+open_parent_fifo() {
+  parent_fifo="$1/parent-ready"
+  mkfifo "$parent_fifo"
+  exec 9<>"$parent_fifo"
+}
+
+wait_for_ready() {
+  local signal
+  if ! IFS= read -r -t 2 signal <&9 || [ "$signal" != ready ]; then
+    kill -TERM "$1" 2>/dev/null || true
+    fail "$2"
+  fi
+}
+
 fake_helper="$TEST_ROOT/helper"
 fake_bin="$TEST_ROOT/bin"
 mkdir "$fake_helper" "$fake_bin"
@@ -47,9 +61,6 @@ LAUNCHCTL
 chmod +x "$fake_bin/launchctl"
 launchctl_calls="$TEST_ROOT/launchctl.calls"
 : > "$launchctl_calls"
-parent_fifo="$TEST_ROOT/parent-ready"
-mkfifo "$parent_fifo"
-exec 9<>"$parent_fifo"
 
 # A fresh checkout builds the ignored helper binary before starting it.
 fresh_helper="$TEST_ROOT/fresh-helper"
@@ -102,6 +113,7 @@ kill -0 "$fresh_wrapper" 2>/dev/null && fail "rebuilt helper wrapper survived cl
 printf 'ok - newer helper source rebuilds the binary\n'
 
 # An immediate startup failure must not create a service restart loop.
+open_parent_fifo "$TEST_ROOT"
 PATH="$fake_bin:$PATH" HOME="$TEST_ROOT" LAUNCHCTL_CALLS="$launchctl_calls" \
   SKETCHYBAR_HELPER_READY_FIFO="$parent_fifo" \
   "$fake_helper/helper-run.sh" git.felix.helper 9>&- \
@@ -173,12 +185,13 @@ term_calls="$TEST_ROOT/term-launchctl.calls"
 child_pid_file="$TEST_ROOT/child.pid"
 : > "$term_calls"
 : > "$date_calls"
+open_parent_fifo "$term_home"
 PATH="$fake_bin:$PATH" HOME="$term_home" DATE_CALLS="$date_calls" \
   LAUNCHCTL_CALLS="$term_calls" SIGNAL_READY=true WAIT_FOR_TERM=true \
   CHILD_PID_FILE="$child_pid_file" SKETCHYBAR_HELPER_READY_FIFO="$parent_fifo" \
   "$fake_helper/helper-run.sh" git.felix.helper 9>&- &
 wrapper_pid=$!
-IFS= read -r -t 2 _ <&9 || fail "ready child did not signal"
+wait_for_ready "$wrapper_pid" "ready child did not signal"
 for _ in {1..20}; do [ -s "$child_pid_file" ] && break; sleep 0.05; done
 child_pid="$(cat "$child_pid_file")"
 kill -TERM "$child_pid"
@@ -233,13 +246,14 @@ pgrep_calls="$TEST_ROOT/pgrep.calls"
 mkdir -p "$orphan_home"
 : > "$orphan_calls"
 : > "$pgrep_calls"
+open_parent_fifo "$orphan_home"
 PATH="$fake_bin:$PATH" HOME="$orphan_home" DATE_CALLS="$date_calls" \
   SIGNAL_READY=true WAIT_FOR_TERM=true \
   CHILD_PID_FILE="$TEST_ROOT/detached-child.pid" \
   SKETCHYBAR_HELPER_READY_FIFO="$parent_fifo" \
   "$fake_helper/helper-run.sh" git.felix.helper 9>&- &
 detached_wrapper_pid=$!
-IFS= read -r -t 2 _ <&9 || fail "detached helper did not become ready"
+wait_for_ready "$detached_wrapper_pid" "detached helper did not become ready"
 if PATH="$fake_bin:$PATH" HOME="$orphan_home" LAUNCHCTL_CALLS="$orphan_calls" \
   PGREP_CALLS="$pgrep_calls" REGISTERED_LABEL=homebrew.mxcl.sketchybar \
   "$fake_helper/start.sh"; then

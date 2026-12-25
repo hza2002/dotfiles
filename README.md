@@ -663,8 +663,8 @@ Three jobs run independently.
   including FRPP credentials and GnuPG key material. It does not inspect
   arbitrary file contents for secrets.
 - **macOS** exercises shell startup, personal tools, LaunchAgent installers,
-  time zone handling and Yabai integration using temporary homes, command
-  doubles and a private tmux socket.
+  time zone handling, network counters, the Wi-Fi popup and Yabai integration
+  using temporary homes, command doubles and a private tmux socket.
 - **Raycast** uses Node 24 and `npm ci --ignore-scripts` in each extension,
   then runs `./check raycast`. The build generates types before `tsc --noEmit`.
   Linux runs ESLint locally. The full macOS check also runs Raycast's online

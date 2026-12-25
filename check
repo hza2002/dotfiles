@@ -195,6 +195,7 @@ check_tracked_files() {
 
 # rg exits 1 for an empty selection. Preserve all other errors, including
 # unreadable paths, which a loop over process substitution would hide.
+# Filter by file type. Positive --glob patterns override .gitignore.
 find_sources() {
   rg --hidden --null --glob '!.git/**' --glob '!**/node_modules/**' "$@" ||
     [[ $? -eq 1 ]]
@@ -684,7 +685,7 @@ PYTHON
 check_lua() {
   local file
   local -a files=()
-  find_sources --files --glob '*.lua' -- nvim yazi >"$CHECK_ROOT/lua-files"
+  find_sources --files --type lua -- nvim yazi >"$CHECK_ROOT/lua-files"
   while IFS= read -r -d '' file; do
     files+=("$file")
   done <"$CHECK_ROOT/lua-files"
@@ -697,7 +698,8 @@ LUA
 check_json() {
   local scope=${1:-.} file
 
-  find_sources --files --glob '*.json' -- "$scope" >"$CHECK_ROOT/json-files"
+  # ripgrep's built-in json type also matches composer.lock and SARIF files.
+  find_sources --files --type-add 'jsonfile:*.json' --type jsonfile -- "$scope" >"$CHECK_ROOT/json-files"
   while IFS= read -r -d '' file; do
     require jq
     jq -se 'length == 1' "$file" >/dev/null || {

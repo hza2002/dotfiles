@@ -24,13 +24,14 @@ int main(void) {
     {.ifmd_name = "en3", .ifmd_flags = active | IFF_LOOPBACK},
   };
   const size_t count = sizeof(rows) / sizeof(rows[0]);
+  // Doubling each row's counters gives every subset a distinct total.
   for (size_t i = 0; i < count; i++) {
-    rows[i].ifmd_data.ifi_ibytes = 100;
-    rows[i].ifmd_data.ifi_obytes = 200;
+    rows[i].ifmd_data.ifi_ibytes = 100ULL << i;
+    rows[i].ifmd_data.ifi_obytes = 200ULL << i;
   }
   uint64_t in, out;
   network_sum_counters(rows, count, &in, &out);
-  assert(in == 200 && out == 400);
+  assert(in == 300 && out == 600);
   puts("ok - only active physical interfaces contribute");
 
   rows[0].ifmd_data.ifi_ibytes = UINT32_MAX - 1000;
@@ -42,7 +43,10 @@ int main(void) {
   network_sum_counters(rows, count, &in, &out);
   assert(in - prev_in == 3000 && out - prev_out == 5000);
   puts("ok - both byte counters cross 4 GiB without wrapping");
-  puts("1..2");
+
+  assert(network_collect_counters(&in, &out));
+  puts("ok - Darwin interface counters are readable");
+  puts("1..3");
   return 0;
 }
 EOF

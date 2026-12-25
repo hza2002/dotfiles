@@ -63,6 +63,8 @@ jobs:
       - run: ./check frpp
       - run: ./check chrome-icon
       - run: ./check sketchybar caffeinate_time
+      - run: ./check sketchybar network_filter
+      - run: ./check sketchybar wifi
       - run: ./check sketchybar yabai
 
   raycast:
