@@ -2,10 +2,10 @@
 
 - repository: https://github.com/tw93/Mole
 - branch: main
-- commit: 2bb935400687b37f116a26c087909a4125077484
-- fetched_at: 2026-12-02T13:47:46Z
-- upstream_skill_reference: 1.75.0
-- content_sha256: d4461344087fa3ae5d08fa10769e283f7dd124582f2c67d58543c72ac9288f4a
+- commit: d9e6407e0c9b4d05aab452d9dd85dcd5b5820c7f
+- fetched_at: 2026-12-25T08:02:02Z
+- upstream_skill_reference: 1.78.0
+- content_sha256: bd7c82a3bc8664401cf138a002620fc2b79f411f8b3aeb1c2bd964845fe782f5
 - license: see LICENSE (upstream copy)
 - files:
   - skills/mole/SKILL.md -> upstream-skill.md
