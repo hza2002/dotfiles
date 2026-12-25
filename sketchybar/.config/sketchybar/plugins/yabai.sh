@@ -82,7 +82,8 @@ space_windows_change() {
       | jq -r '
           .space,
           ((.apps // {})
-            | if type == "object" then to_entries[] | [.key, .value] | @tsv
+            | if type == "object" then
+                to_entries | sort_by(.key)[] | [.key, .value] | @tsv
               else empty
               end)
         ' 2>/dev/null
@@ -99,7 +100,7 @@ space_windows_change() {
       printf '%s' "$windows" \
         | jq -r '
             if type == "array" then
-              .[]
+              sort_by(.app)[]
               | select(.role == "AXWindow"
                   and .["has-ax-reference"] == true
                   and .["is-minimized"] == false
@@ -150,9 +151,7 @@ mouse_clicked() {
 case "$SENDER" in
   "mouse.clicked") mouse_clicked
   ;;
-  "forced") exit 0
-  ;;
-  "window_focus") window_state 
+  "window_focus"|"system_woke"|"forced") window_state
   ;;
   "space_windows_change") space_windows_change
   ;;

@@ -19,8 +19,11 @@ shift - pagedown : yabai -m window --resize bottom:0:50 ; yabai -m window --resi
 shift - pageup   : yabai -m window --resize top:0:-50   ; yabai -m window --resize bottom:0:-50
 shift - end      : yabai -m window --resize right:50:0  ; yabai -m window --resize left:50:0
 
-# Make window fullscreen
-cmd + ctrl + alt - f         : yabai -m window --toggle zoom-fullscreen
+# Zoom keeps the same window focused, so Yabai won't emit window_focused.
+cmd + ctrl + alt - f         : yabai -m window --toggle zoom-fullscreen && \
+                               if command -v sketchybar >/dev/null && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/sketchybar/sketchybarrc" ]; then \
+                                   sketchybar --trigger window_focus ; \
+                               fi
 shift + cmd + ctrl + alt - f : yabai -m window --toggle native-fullscreen
 
 # ############################################################### #

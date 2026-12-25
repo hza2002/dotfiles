@@ -99,14 +99,15 @@ printf '%s\n' \
   > "$fake_bin/yabai"
 chmod +x "$space_config/plugins/icon_map.sh" "$fake_bin/yabai"
 
-window_json='[{"app":"Ghostty","role":"AXWindow","has-ax-reference":true,"is-minimized":false,"is-hidden":false}]'
+window_json='[{"app":"Ghostty","role":"AXWindow","has-ax-reference":true,"is-minimized":false,"is-hidden":false,"is-visible":false}]'
+fullscreen=$(jq -c '.[0]."is-native-fullscreen" = true' <<< "$window_json")
 : > "$yabai_calls"
 PATH="$fake_bin:$PATH" SKETCHYBAR_CALLS="$yabai_calls" \
-  YABAI_WINDOWS="$window_json" CONFIG_DIR="$space_config" NAME=yabai \
+  YABAI_WINDOWS="$fullscreen" CONFIG_DIR="$space_config" NAME=yabai \
   SENDER=space_windows_change INFO='{"space":1,"apps":{}}' \
   "$CONFIG_ROOT/plugins/yabai.sh"
 grep -Fq -- '--set space.1 label=  :Ghostty:' "$yabai_calls" \
-  || fail "empty native snapshot erased a live yabai window"
+  || fail "empty native snapshot erased a fullscreen window on another Space"
 
 : > "$yabai_calls"
 PATH="$fake_bin:$PATH" SKETCHYBAR_CALLS="$yabai_calls" \
@@ -138,4 +139,16 @@ PATH="$fake_bin:$PATH" SKETCHYBAR_CALLS="$yabai_calls" ICON_MAP_FAIL=1 \
 [ ! -s "$yabai_calls" ] || fail "icon map failure wrote a partial label"
 printf 'ok - empty space snapshots are verified\n'
 
-printf '1..4\n'
+mixed_windows=$(jq -c '.[0] | [., (.app = "Discord"), .]' <<< "$window_json")
+for apps in '{"Ghostty":2,"Discord":1}' '{"Discord":1,"Ghostty":2}' '{}'; do
+  : > "$yabai_calls"
+  PATH="$fake_bin:$PATH" SKETCHYBAR_CALLS="$yabai_calls" \
+    YABAI_WINDOWS="$mixed_windows" CONFIG_DIR="$space_config" NAME=yabai \
+    SENDER=space_windows_change INFO="{\"space\":1,\"apps\":$apps}" \
+    "$CONFIG_ROOT/plugins/yabai.sh"
+  grep -Fqx -- '--set space.1 label=  :Discord: :Ghostty: :Ghostty: label.drawing=on background.drawing=on' "$yabai_calls" \
+    || fail "unexpected Space icon order or window count for $apps"
+done
+printf 'ok - native and fallback Space icons are sorted by app name, one per window\n'
+
+printf '1..5\n'
