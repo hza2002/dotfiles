@@ -1,2 +1,1 @@
-import raycastConfig from "@raycast/eslint-config";
-export default [...raycastConfig];
+export { default } from "@raycast/eslint-config";

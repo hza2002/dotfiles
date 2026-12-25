@@ -101,8 +101,10 @@ selection, login and remote command execution. The check has a 15-second
 deadline and disables forwards and connection sharing. Refreshing clears it. Nothing is ever
 written back to `~/.ssh/config`.
 
+Use Node 24 to match CI. Install the locked dependencies in this directory.
+
 ```sh
-npm install
+npm ci --ignore-scripts
 npm run dev
 npm run build
 ```

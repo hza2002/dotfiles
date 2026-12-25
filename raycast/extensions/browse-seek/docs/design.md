@@ -71,6 +71,6 @@ Raycast LocalStorage。I/O 不导入 UI，不添加来源注册表或额外状�
 
 Raycast Preferences 仅包含服务地址和密码类型 API 密钥。
 字段可选以允许进入命令查看设置提示；请求前验证配置。
-实现使用 API 2.7.3、utils 2.3.2，依赖版本记录在 lockfile。
+Raycast API 和 Utils 的版本见扩展的 [package.json](../package.json)，完整依赖树由 package-lock.json 锁定。
 所有服务器操作只读；凭据、内容和签名 URL 不写入日志或版本库。
 扩展由父级 dotfiles Git 仓库管理，不创建嵌套仓库。

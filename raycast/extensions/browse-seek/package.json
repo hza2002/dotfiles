@@ -37,23 +37,23 @@
     }
   ],
   "dependencies": {
-    "@raycast/api": "2.7.3",
-    "@raycast/utils": "2.3.2"
+    "@raycast/api": "2.18.1",
+    "@raycast/utils": "2.3.3"
   },
   "devDependencies": {
     "@raycast/eslint-config": "^2.2.0",
-    "@types/node": "^24.0.0",
-    "@types/react": "^19.0.10",
-    "eslint": "^10.0.0",
-    "prettier": "^3.5.3",
-    "react": "^19.0.0",
-    "typescript": "^5.9.0"
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "react": "19.3.1",
+    "typescript": "~6.0.3"
   },
   "scripts": {
     "build": "ray build",
     "dev": "ray develop",
     "lint": "ray lint",
-    "test": "node --experimental-strip-types --test tests/*.test.*"
+    "test": "node --test tests/*.test.*"
   },
   "type": "module"
 }

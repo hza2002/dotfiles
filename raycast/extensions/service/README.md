@@ -18,12 +18,15 @@ When a restart uses separate stop and start commands, the second check happens
 after the service stops. If its configuration changed, refresh the list and
 review the service before starting it again.
 
+Use Node 24 to match CI. Install the locked dependencies in this directory.
+
 ```sh
-npm install
+npm ci --ignore-scripts
 npm run dev
 npm run build
 ```
 
 The TypeScript source lives here. `npm run dev` registers or refreshes the local
-extension under `~/.config/raycast/extensions/service`; `npm run build` verifies
-the production bundle. Stow does not manage that generated runtime copy.
+extension under `~/.config/raycast/extensions/service`. `npm run build` writes
+the bundle once. Use `./check raycast service` from the repository root to
+validate the extension in a temporary directory without deploying it.

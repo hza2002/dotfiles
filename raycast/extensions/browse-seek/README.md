@@ -5,11 +5,11 @@
 
 ## 开发与设置
 
-需要 macOS、Raycast 和 Node >= 22.22.2。
+需要 macOS、Raycast 和 Node >= 22.22.2。建议使用与 CI 一致的 Node 24。
 
 ```sh
 cd raycast/extensions/browse-seek
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 
