@@ -1,6 +1,5 @@
--- Custom LSP server configuration (overrides the lang.clangd / lang.rust extras).
+-- Custom LSP server configuration.
 return {
-  -- clangd: use the system binary (no mason), but keep LazyVim's extra defaults.
   {
     "neovim/nvim-lspconfig",
     opts = function(_, opts)
@@ -12,6 +11,11 @@ return {
         { "gh", vim.lsp.buf.hover, desc = "Hover documentation" },
       })
 
+      -- Override LazyVim's TOML extra and prevent Mason from re-enabling Taplo.
+      opts.servers.taplo = { enabled = false }
+      opts.servers.tombi = {}
+
+      -- Use the system clangd and keep LazyVim's extra defaults.
       local clangd = opts.servers.clangd or {}
       clangd.mason = false -- don't auto-install via mason; use clangd from PATH
       clangd.cmd = vim.tbl_filter(function(arg)
