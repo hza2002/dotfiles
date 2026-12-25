@@ -58,12 +58,6 @@ shell-integration-features = cursor,sudo,title,ssh-env,ssh-terminfo
 
 # hide the mouse pointer while typing
 mouse-hide-while-typing = true
-# send a macOS notification when a command finishes while Ghostty is not focused
-notify-on-command-finish = unfocused
-# notification only, no terminal bell
-notify-on-command-finish-action = no-bell,notify
-# only notify if the command ran longer than 10 seconds
-notify-on-command-finish-after = 10s
 # let tmux write selections through OSC 52, but never expose clipboard contents
 clipboard-read = deny
 clipboard-write = allow
