@@ -102,7 +102,10 @@ system `/bin/zsh`; installing a second Homebrew Zsh is unnecessary.
 - [`.zprofile`](zsh/.zprofile) loads Homebrew and the same environment for
   login shells, after macOS `path_helper`.
 - [`environment.zsh`](zsh/.config/zsh/environment.zsh) owns tool discovery,
-  PATH precedence and project version selection.
+  PATH precedence and project version selection. When
+  `~/.config/zsh/local.zsh` exists, it is sourced at the end for machine-local
+  settings such as host credentials or `EDITOR`. Keep this file quiet and
+  outside the checkout. Git and Stow ignore the package copy.
 - [`.zshrc`](zsh/.zshrc) owns interactive behavior, plugins, aliases, key
   bindings, and completion.
 - [`.config/fzf`](zsh/.config/fzf) contains the fzf shell integration and
@@ -193,9 +196,10 @@ These repositories currently follow their upstream default branches; the
 dotfiles do not pin their commits. [`.zshrc`](zsh/.zshrc) remains the source of
 truth for which plugins are enabled.
 
-Zsh uses native Tab completion on devices without fzf. When deploying the
-fzf integration, verify Tab selection and the key bindings from `fzf --zsh`
-in a fresh interactive shell.
+Zsh uses native Tab completion on devices without fzf. Install fzf 0.66 or
+newer for Ctrl-R history with timestamps. Versions 0.48 through 0.65 keep
+their own history widget. Earlier versions lack `fzf --zsh`. Verify Tab
+selection and Ctrl-R in a fresh interactive shell.
 
 ### Optional development toolchains
 
@@ -256,9 +260,14 @@ Debian, or WSL.
 
 The btop package selects its built-in `gruvbox_dark_v2` theme and disables the
 theme background so terminal transparency remains visible. Its tracked config
-also disables automatic saves; persistent changes must be made in the dotfiles
-instead of through btop's options menu. Install btop with Homebrew on macOS or
-apt on Ubuntu or Debian.
+also disables automatic saves. Make persistent changes in the dotfiles.
+
+Before linking, verify `btop --version` is at least
+[1.4.6](https://github.com/aristocratos/btop/releases/tag/v1.4.6). Older
+versions ignore `save_config_on_exit` and can rewrite the tracked file through
+the Stow link. Use Homebrew on macOS or apt on Ubuntu or Debian. If apt only
+offers an older version, install a pinned upstream release under `~/.local`
+or leave the package unlinked.
 
 ## Bat
 
@@ -291,9 +300,8 @@ signing key are machine state and must not be stored in this repository.
 
 The tmux package targets tmux 3.8 or newer. Runtime gates retain fallbacks for
 older versions: 3.5 adds `extended-keys-format csi-u`, and 3.7 switches to
-`message-format` with styled prompt labels and hints. The sidebar plugin
-requires tmux 3.7 or newer, and the copy-mode margin bindings assume the tmux
-3.8 scroll semantics. [`tmux.conf`](tmux/.config/tmux/tmux.conf)
+`message-format` with styled prompt labels and hints. The copy-mode margin
+bindings assume tmux 3.8 scroll semantics. [`tmux.conf`](tmux/.config/tmux/tmux.conf)
 is an ordered entrypoint; the files in [`conf`](tmux/.config/tmux/conf) own
 options, bindings, theme inputs, plugins, and final UI overrides. Ordinary
 reloads skip plugin initialization, so restart tmux after changing theme inputs
@@ -523,10 +531,10 @@ this layer.
 
 ### Antigravity CLI
 
-Enable shared third-party skills for **Agy** in CC Switch. Desktop 4.0.33
-deploys them to `~/.gemini/config/skills/`. The separate 5.11.4 CLI has no
-Agy skills target. An additional manifest pointing to the entire shared
-skills directory would bypass the per-skill switches.
+Enable shared third-party skills for **Agy** in CC Switch. The desktop app
+and [CLI 5.13.0 or newer](https://github.com/SaladDay/cc-switch-cli/releases/tag/v5.13.0)
+deploy them to `~/.gemini/config/skills/`. An additional manifest pointing
+to the entire shared skills directory would bypass the per-skill switches.
 
 Stow installs an adaptive status-line adapter for the upstream agy-powerline renderer.
 Install the pinned renderer once with Node 20+ and npm:
@@ -574,24 +582,24 @@ discovery settings. No DSH-specific links are needed for those files.
 | Verify the installed instruction links and prompt policy | Run `./check agent-config live` from the installed checkout after linking, upgrading CC Switch, or making changes that affect instructions. |
 
 Normal agent use requires no GUI session. Leave **Prompts** alone for Claude,
-Codex, Kimi, and Pi. Desktop 4.0.33 attempts to import existing instruction
+Codex, Kimi, and Pi. Desktop 4.0.61 attempts to import existing instruction
 files at startup when the entire prompt table is empty; where a machine uses
 that safeguard, keep the inactive Codex preset that prevents the import. Codex
 preset counts vary by machine, so the live check does not enforce them.
 Enabling a preset can write through a Stow link to the tracked file. Disabling
 the last active preset can clear the file or remove the link.
-[Startup import](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/lib.rs#L1183-L1210) ·
-[Prompt handling](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/prompt.rs#L87-L120) ·
-[Pi writes and deletes](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/pi_prompt_files.rs#L34-L75) ·
-[Symlink handling](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/config.rs#L495-L502)
+[Startup import](https://github.com/farion1231/cc-switch/blob/v4.0.61/src-tauri/src/lib.rs#L1175-L1205) ·
+[Prompt handling](https://github.com/farion1231/cc-switch/blob/v4.0.61/src-tauri/src/services/prompt.rs#L87-L120) ·
+[Pi writes and deletes](https://github.com/farion1231/cc-switch/blob/v4.0.61/src-tauri/src/services/pi_prompt_files.rs#L66-L79) ·
+[Symlink handling](https://github.com/farion1231/cc-switch/blob/v4.0.61/src-tauri/src/config.rs#L711-L750)
 
 Choose a Profile only if its prompt settings preserve this policy. A Profile
 can change providers, prompts, MCP servers, and skills together. A cloud
 download or snapshot restore can reapply providers and enabled prompts.
 Run the live check afterward. Use the paired updater below for desktop
 upgrades, including when the GUI offers a new release.
-[Profile application](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/services/profile.rs#L375-L467) ·
-[Post-import sync](https://github.com/farion1231/cc-switch/blob/v4.0.33/src-tauri/src/commands/sync_support.rs#L200-L214)
+[Profile application](https://github.com/farion1231/cc-switch/blob/v4.0.61/src-tauri/src/services/profile.rs#L346-L478) ·
+[Post-import sync](https://github.com/farion1231/cc-switch/blob/v4.0.61/src-tauri/src/commands/sync_support.rs#L207-L218)
 
 The live check verifies each link's first hop and final destination, compares the
 tracked instructions and staged changes with `HEAD`, and reads only prompt

@@ -125,7 +125,7 @@ check_stow_runtime_files() {
   local source="$CHECK_ROOT/stow-source" target="$CHECK_ROOT/stow-runtime-home"
   local caller_home="$CHECK_ROOT/stow-caller"
   local package path
-  local -a packages=(frpp gnupg nvim yazi)
+  local -a packages=(frpp gnupg nvim yazi zsh)
   local -a runtime=(
     frpp/.config/frpp/client.env
     frpp/.config/frpp/agent.env
@@ -134,9 +134,11 @@ check_stow_runtime_files() {
     nvim/.config/nvim/CHEATSHEET.md
     yazi/.config/yazi/plugins/example.yazi/main.lua
     yazi/.config/yazi/flavors/example.yazi/flavor.toml
+    zsh/.config/zsh/local.zsh
   )
   local -a config=(frpp/.config/frpp/run.sh gnupg/.gnupg/gpg-agent.conf
-    gnupg/.gnupg/pinentry-smart nvim/.config/nvim/init.lua yazi/.config/yazi/package.toml)
+    gnupg/.gnupg/pinentry-smart nvim/.config/nvim/init.lua yazi/.config/yazi/package.toml
+    zsh/.config/zsh/environment.zsh)
 
   mkdir -p "$source" "$caller_home"
   # Personal Stow settings must not suppress links or redirect the package source.
@@ -251,6 +253,18 @@ check_zsh_startup() {
       printf 'Startup without Oh My Zsh failed (%s)\n%s\n' "$mode" "$output" >&2
       return 1
     fi
+  done
+
+  # ZDOTDIR points at the checkout. Only HOME supplies machine-local overrides.
+  mkdir -p "$bare/.config/zsh"
+  printf '%s\n' 'export EDITOR=local-editor' >"$bare/.config/zsh/local.zsh"
+  for mode in -c -lc -ic -lic; do
+    output=$("${shell_env[@]}" HOME="$bare" PATH=/usr/bin:/bin /bin/zsh "$mode" \
+      'print -r -- "$EDITOR"' </dev/null 2>&1)
+    [[ $output == local-editor ]] || {
+      printf 'Unexpected local Zsh override (%s): %s\n' "$mode" "$output" >&2
+      return 1
+    }
   done
 
   mkdir -p "$test_home/.local/bin" "$test_home/.oh-my-zsh"
@@ -436,7 +450,15 @@ EOF
     case "$profile" in
       no-fzf) expansions=('' '' '' '') ;;
       fzf-only)
-        printf '%s\n' '#!/bin/sh' '[ "$1" = --zsh ] && echo fzf_bindings_loaded=1' >"$cli_bin/fzf"
+        cat >"$cli_bin/fzf" <<'EOF'
+#!/bin/sh
+[ "$1" = --zsh ] || exit 1
+if [ "$PROFILE" = complete ]; then
+  echo 'fzf-history-widget() { : toggle-raw; }'
+else
+  echo 'fzf-history-widget() { : upstream; }'
+fi
+EOF
         chmod +x "$cli_bin/fzf"
         expansions=('' '' '' '')
         ;;
@@ -445,11 +467,11 @@ EOF
         expansions=(batcat '' dust 'fdfind .')
         ;;
       complete)
-        for tool in bat duf fd eza; do ln -s /bin/sh "$cli_bin/$tool"; done
+        for tool in bat duf fd eza thefuck zoxide; do ln -s /bin/sh "$cli_bin/$tool"; done
         expansions=(bat duf dust 'fd .')
         ;;
     esac
-    "${shell_env[@]}" ZSH_OS=fixture PATH="$cli_bin" /bin/zsh -fic '
+    "${shell_env[@]}" ZSH_OS=fixture PROFILE="$profile" PATH="$cli_bin" /bin/zsh -fic '
       source "$ZDOTDIR/.zshrc"
       for name in cat df du find; do
         [[ ${session_abbr[$name]-} == "$1" ]] || {
@@ -466,8 +488,10 @@ EOF
       }
       if [[ $1 == complete ]]; then
         [[ ${session_abbr[ls]-} == "eza "* ]] || exit 1
+        (( ${plugins[(Ie)thefuck]} && ${plugins[(Ie)zoxide]} )) || exit 1
       else
         [[ -z ${session_abbr[ls]-} ]] || exit 1
+        (( ! ${plugins[(Ie)thefuck]} && ! ${plugins[(Ie)zoxide]} )) || exit 1
       fi
       if [[ $1 == fzf-only ]]; then
         # Simulate a nested shell that inherited the previous fd configuration.
@@ -482,8 +506,12 @@ EOF
           { print -u2 -- "Zsh enabled fzf completion without fzf"; exit 1; }
         exit 0
       fi
-      (( ${plugins[(Ie)fzf-tab]} && fzf_bindings_loaded )) ||
-        { print -u2 -- "Missing fzf completion or key bindings"; exit 1; }
+      (( ${plugins[(Ie)fzf-tab]} )) || exit 1
+      if [[ $1 == complete ]]; then
+        [[ ${functions[fzf-history-widget]} == *__fzf_history_with_age* ]] || exit 1
+      else
+        [[ ${functions[fzf-history-widget]} == *upstream* ]] || exit 1
+      fi
       case "$1" in
         fzf-only)
           [[ ! -v FZF_DEFAULT_COMMAND && ! -v FZF_CTRL_T_COMMAND && ! -v FZF_ALT_C_COMMAND ]]

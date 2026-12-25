@@ -117,3 +117,8 @@ typeset -U path
   done
   return 0
 }
+
+# Machine-local settings stay in HOME even when ZDOTDIR points at a checkout.
+if [[ -r "$HOME/.config/zsh/local.zsh" ]]; then
+  source "$HOME/.config/zsh/local.zsh"
+fi

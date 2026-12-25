@@ -3,35 +3,14 @@
 # Scheme author: Dawid Kurek (dawikur@gmail.com), morhetz (https://github.com/morhetz/gruvbox)
 # Template author: Tinted Theming (https://github.com/tinted-theming)
 
-_gen_fzf_default_opts() {
-
-local color00='#282828'
-local color01='#3c3836'
-local color02='#504945'
-local color03='#665c54'
-local color04='#bdae93'
-local color05='#d5c4a1'
-local color06='#ebdbb2'
-local color07='#fbf1c7'
-local color08='#fb4934'
-local color09='#fe8019'
-local color0A='#fabd2f'
-local color0B='#b8bb26'
-local color0C='#8ec07c'
-local color0D='#83a598'
-local color0E='#d3869b'
-local color0F='#d65d0e'
-
-FZF_DEFAULT_OPTS='--no-height --no-reverse'
-export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS"\
-" --color=bg+:$color01,bg:-1,spinner:$color0C,hl:$color0D"\
-" --color=fg:$color04,header:$color0D,info:$color0A,pointer:$color0C"\
-" --color=marker:$color0C,fg+:$color06,prompt:$color0A,hl+:$color0D"
-}
-
-_gen_fzf_default_opts
-
 () {
+  local color01='#3c3836' color04='#bdae93' color06='#ebdbb2'
+  local color0A='#fabd2f' color0C='#8ec07c' color0D='#83a598'
+  export FZF_DEFAULT_OPTS="--no-height --no-reverse\
+ --color=bg+:$color01,bg:-1,spinner:$color0C,hl:$color0D\
+ --color=fg:$color04,header:$color0D,info:$color0A,pointer:$color0C\
+ --color=marker:$color0C,fg+:$color06,prompt:$color0A,hl+:$color0D"
+
   local finder
   for finder in fd fdfind; do
     whence -p "$finder" >/dev/null || continue
@@ -46,8 +25,7 @@ _gen_fzf_default_opts
 }
 
 # Paste the selected files and directories onto the command-line
-# --preview '[ -d {} ] && { tree -C {}; } || { bat -n --color=always {}; }'
-export FZF_CTRL_T_OPTS="--select-1 --exit-0 
+export FZF_CTRL_T_OPTS="--select-1 --exit-0
   --preview '$HOME/.config/fzf/fzf-preview.sh {}'
   --bind '?:change-preview-window(down|hidden|)'"
 # Paste the selected command from history onto the command-line
@@ -55,10 +33,11 @@ export FZF_CTRL_R_OPTS="
   --preview 'echo {} | bat --language=bash --style=plain --color=always --paging=never'
   --preview-window down:3:hidden:wrap
   --bind '?:toggle-preview'"
-# export FZF_ALT_C_OPTS=
 
-
-source <(fzf --zsh)
+# fzf before 0.48 lacks --zsh. Keep the upstream history widget until it
+# supports toggle-raw (0.66+) without running a second fzf process.
+source <(fzf --zsh 2>/dev/null)
+[[ ${functions[fzf-history-widget]-} == *toggle-raw* ]] || return 0
 
 # Build "history index + age + command" lines from zsh history.
 __fzf_history_with_age() {

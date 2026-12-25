@@ -19,6 +19,7 @@ return {
       open_for_directories = true, -- open yazi instead of netrw on directories
       integrations = {
         grep_in_directory = "fzf-lua", -- match LazyVim's picker (no telescope)
+        grep_in_selected_files = "fzf-lua",
       },
     },
     init = function()

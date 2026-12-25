@@ -1,6 +1,5 @@
 #!/bin/bash
 
-WIDTH=100
 SWITCH_AUDIO_SOURCE_BIN="${SWITCH_AUDIO_SOURCE_BIN:-SwitchAudioSource}"
 SYSTEM_PROFILER_BIN="${SYSTEM_PROFILER_BIN:-/usr/sbin/system_profiler}"
 

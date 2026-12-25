@@ -12,7 +12,7 @@ prepend_keymap = [
   { on = [ "g", "y" ], run = "cd ~/.config/yazi", desc = "Goto yazi config" }, # goto yazi config
 
   { on = "<C-g>", run = "shell --block lazygit", desc = "Lazygit" }, # lazygit
-  { on = "<C-p>", run = "shell 'command -v qlmanage >/dev/null 2>&1 || exit 0; qlmanage -p \"$@\"'", desc = "Preview with Quick Look"}, # quick look
+  { on = "<C-p>", run = "shell 'command -v qlmanage >/dev/null 2>&1 || exit 0; qlmanage -p %s'", desc = "Preview with Quick Look" },
 ]
 
 [input]

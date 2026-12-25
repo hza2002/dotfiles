@@ -1,0 +1,8 @@
+# Keep Stow's default exclusions when adding package-local rules.
+RCS|CVS|_darcs
+\.(cvsignore|svn|hg|git|gitignore|gitmodules)
+.+,v
+\.\#.+|\#.*\#|.+~
+^/(README.*|LICENSE.*|COPYING)
+
+^/\.config/zsh/local\.zsh$

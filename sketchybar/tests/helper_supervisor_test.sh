@@ -35,7 +35,15 @@ printf '%s\n' \
 printf '.PHONY: all\nall:\n' > "$fake_helper/makefile"
 chmod +x "$fake_helper/helper" "$fake_helper/helper-run.sh" "$fake_helper/start.sh"
 
-printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "$LAUNCHCTL_CALLS"\n' > "$fake_bin/launchctl"
+cat > "$fake_bin/launchctl" <<'LAUNCHCTL'
+#!/bin/bash
+case "$1" in
+  print) [[ ${REGISTERED_LABEL:-sh.brew.sketchybar} == both ||
+            $2 == "gui/$UID/${REGISTERED_LABEL:-sh.brew.sketchybar}" ]] ;;
+  kickstart) printf '%s\n' "$*" >> "$LAUNCHCTL_CALLS" ;;
+  *) exit 1 ;;
+esac
+LAUNCHCTL
 chmod +x "$fake_bin/launchctl"
 launchctl_calls="$TEST_ROOT/launchctl.calls"
 : > "$launchctl_calls"
@@ -66,7 +74,7 @@ trap 'exit 0' TERM
 while :; do sleep 0.1; done
 HELPER
 chmod +x "$fresh_helper/helper-run.sh" "$fresh_helper/start.sh"
-HOME="$fresh_home" FRESH_CHILD_PID="$fresh_child_pid" "$fresh_helper/start.sh"
+PATH="$fake_bin:$PATH" HOME="$fresh_home" FRESH_CHILD_PID="$fresh_child_pid" "$fresh_helper/start.sh"
 [ -x "$fresh_helper/helper" ] || fail "fresh checkout did not build the helper"
 for _ in {1..20}; do [ -s "$fresh_child_pid" ] && break; sleep 0.05; done
 [ -s "$fresh_child_pid" ] || fail "freshly built helper did not start"
@@ -81,7 +89,7 @@ printf '# rebuilt\n' >> "$fresh_helper/helper.template"
 touch -r "$fresh_helper/helper" "$fresh_helper/helper.template"
 touch -A 000001 "$fresh_helper/helper.template"
 : > "$fresh_child_pid"
-HOME="$fresh_home" FRESH_CHILD_PID="$fresh_child_pid" "$fresh_helper/start.sh"
+PATH="$fake_bin:$PATH" HOME="$fresh_home" FRESH_CHILD_PID="$fresh_child_pid" "$fresh_helper/start.sh"
 [ "$(tail -n 1 "$fresh_helper/helper")" = '# rebuilt' ] \
   || fail "newer helper source did not rebuild the binary"
 for _ in {1..20}; do [ -s "$fresh_child_pid" ] && break; sleep 0.05; done
@@ -114,14 +122,14 @@ chmod +x "$fake_bin/date"
 
 mkdir -p "$TEST_ROOT/Library/Caches/sketchybar"
 PATH="$fake_bin:$PATH" HOME="$TEST_ROOT" DATE_CALLS="$date_calls" \
-  LAUNCHCTL_CALLS="$launchctl_calls" \
+  LAUNCHCTL_CALLS="$launchctl_calls" REGISTERED_LABEL=both \
   SIGNAL_READY=true SKETCHYBAR_HELPER_READY_FIFO="$parent_fifo" \
   "$fake_helper/helper-run.sh" git.felix.helper 9>&- \
   && fail "helper failure returned success"
 [ "$(wc -l < "$launchctl_calls" | tr -d ' ')" = 1 ] \
   || fail "ready helper failure did not restart SketchyBar once"
-grep -q 'kickstart -k gui/.*/homebrew.mxcl.sketchybar' "$launchctl_calls" \
-  || fail "unexpected recovery command"
+grep -Fxq "kickstart -k gui/$UID/sh.brew.sketchybar" "$launchctl_calls" \
+  || fail "expected the current Homebrew service when both labels exist"
 printf 'ok - ready failure restarts the pair\n'
 
 # A repeated failure is suppressed until the helper has stayed healthy long
@@ -145,6 +153,17 @@ PATH="$fake_bin:$PATH" HOME="$TEST_ROOT" DATE_CALLS="$date_calls" DATE_END=301 \
 [ "$(wc -l < "$launchctl_calls" | tr -d ' ')" = 2 ] \
   || fail "healthy interval did not reset recovery guard"
 printf 'ok - healthy interval resets recovery guard\n'
+
+# A manually launched bar has no Homebrew service to restart.
+: > "$date_calls"
+PATH="$fake_bin:$PATH" HOME="$TEST_ROOT" DATE_CALLS="$date_calls" DATE_END=301 \
+  LAUNCHCTL_CALLS="$launchctl_calls" REGISTERED_LABEL=none SIGNAL_READY=true \
+  SKETCHYBAR_HELPER_READY_FIFO="$parent_fifo" \
+  "$fake_helper/helper-run.sh" git.felix.helper 9>&- \
+  && fail "helper failure returned success"
+[ "$(wc -l < "$launchctl_calls" | tr -d ' ')" = 2 ] \
+  || fail "recovery tried to restart an unregistered service"
+printf 'ok - no restart without a registered service\n'
 
 # TERM sent only to the ready child still invalidates SketchyBar's cached port
 # and must use the bounded recovery path.
@@ -173,7 +192,8 @@ printf 'ok - direct child TERM restarts the pair\n'
 stubborn_home="$TEST_ROOT/stubborn-home"
 stubborn_pid_file="$TEST_ROOT/stubborn-child.pid"
 mkdir -p "$stubborn_home"
-HOME="$stubborn_home" IGNORE_TERM=true CHILD_PID_FILE="$stubborn_pid_file" \
+PATH="$fake_bin:$PATH" HOME="$stubborn_home" DATE_CALLS="$date_calls" \
+  IGNORE_TERM=true CHILD_PID_FILE="$stubborn_pid_file" \
   "$fake_helper/start.sh" &
 start_pid=$!
 for _ in {1..160}; do
@@ -221,7 +241,7 @@ PATH="$fake_bin:$PATH" HOME="$orphan_home" DATE_CALLS="$date_calls" \
 detached_wrapper_pid=$!
 IFS= read -r -t 2 _ <&9 || fail "detached helper did not become ready"
 if PATH="$fake_bin:$PATH" HOME="$orphan_home" LAUNCHCTL_CALLS="$orphan_calls" \
-  PGREP_CALLS="$pgrep_calls" \
+  PGREP_CALLS="$pgrep_calls" REGISTERED_LABEL=homebrew.mxcl.sketchybar \
   "$fake_helper/start.sh"; then
   fail "detached helper pair was adopted"
 fi
@@ -230,11 +250,11 @@ kill -0 "$detached_wrapper_pid" 2>/dev/null \
   && fail "detached helper wrapper survived recovery"
 [ "$(wc -l < "$orphan_calls" | tr -d ' ')" = 1 ] \
   || fail "orphan helper did not restart SketchyBar"
-grep -q 'kickstart -k gui/.*/homebrew.mxcl.sketchybar' "$orphan_calls" \
+grep -Fxq "kickstart -k gui/$UID/homebrew.mxcl.sketchybar" "$orphan_calls" \
   || fail "orphan recovery used an unexpected command"
 if grep -v '^-U [0-9][0-9]* ' "$pgrep_calls" | grep -q .; then
   fail "process lookup was not restricted to the current UID"
 fi
 printf 'ok - detached pair forces paired restart\n'
 
-printf '1..9\n'
+printf '1..10\n'

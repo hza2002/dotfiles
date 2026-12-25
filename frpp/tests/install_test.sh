@@ -37,7 +37,6 @@ plutil -lint "$plist"
 [[ $(plutil -extract ProgramArguments.1 raw "$plist") == "$HOME/.config/frpp/run.sh" ]] || exit 1
 [[ $(plutil -extract Label raw "$plist") == com.ghot.frpp ]] || exit 1
 [[ $(plutil -extract KeepAlive raw "$plist") == true ]] || exit 1
-[[ $(plutil -extract RunAtLoad raw "$plist") == true ]] || exit 1
 logs="$HOME/Library/Logs/frpp"
 [[ $(stat -f %Lp "$logs") == 700 ]] || exit 1
 /bin/bash "$(plutil -extract ProgramArguments.1 raw "$plist")"

@@ -5,7 +5,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 BINARY="$SCRIPT_DIR/helper"
 WRAPPER="$SCRIPT_DIR/helper-run.sh"
 BOOTSTRAP=git.felix.helper
-SERVICE=homebrew.mxcl.sketchybar
 USER_UID="$(id -u)"
 CACHE_DIR="$HOME/Library/Caches/sketchybar"
 LOG_DIR="$HOME/Library/Logs/sketchybar"
@@ -104,7 +103,13 @@ if [ -n "$(matching_helper_pids)$(matching_wrapper_pids)" ]; then
     printf 'unable to stop inconsistent SketchyBar helper pair\n' >&2
     exit 1
   fi
-  launchctl kickstart -k "gui/$USER_UID/$SERVICE"
+  for label in sh.brew.sketchybar homebrew.mxcl.sketchybar; do
+    service="gui/$USER_UID/$label"
+    launchctl print "$service" >/dev/null 2>&1 || continue
+    launchctl kickstart -k "$service"
+    exit 1
+  done
+  printf 'SketchyBar service not registered; restart SketchyBar manually\n' >&2
   exit 1
 fi
 

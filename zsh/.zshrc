@@ -28,15 +28,15 @@ plugins=( # https://github.com/ohmyzsh/ohmyzsh/wiki/Plugins
   colored-man-pages command-not-found shell-proxy
   # Commands
   extract
-  # Disabled commands: copypath perms qrcode
   # Shortcut
   fancy-ctrl-z sudo thefuck tldr
-  # Disabled aliases: aliases common-aliases
   git rust zoxide
   # Custom
   autoupdate fzf-tab you-should-use
   zsh-lazyload zsh-vi-mode zsh-abbr zsh-autosuggestions zsh-syntax-highlighting zsh-history-substring-search
 )
+(( $+commands[thefuck] )) || plugins=("${(@)plugins:#thefuck}")
+(( $+commands[zoxide] )) || plugins=("${(@)plugins:#zoxide}")
 fpath+="${ZSH_CUSTOM:-"$ZSH/custom"}/plugins/zsh-completions/src" # https://github.com/zsh-users/zsh-completions/issues/603
 if whence -p fzf >/dev/null; then
   zvm_after_init_commands+=('source "$HOME/.config/fzf/fzfrc.sh"')

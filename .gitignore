@@ -4,6 +4,7 @@
 !.env.example
 /frpp/.config/frpp/client.env
 /frpp/.config/frpp/agent.env
+/zsh/.config/zsh/local.zsh
 /gnupg/.gnupg/*
 !/gnupg/.gnupg/gpg-agent.conf
 !/gnupg/.gnupg/pinentry-smart

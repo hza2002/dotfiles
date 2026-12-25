@@ -22,7 +22,7 @@ return {
     end,
   },
 
-  -- rustaceanvim: clippy as the check command, all features, inlay hints.
+  -- rustaceanvim: use clippy for checks.
   -- Merges into the lang.rust extra's default_settings (preserves its on_attach/dap).
   {
     "mrcjkb/rustaceanvim",
@@ -31,7 +31,6 @@ return {
         default_settings = {
           ["rust-analyzer"] = {
             check = { command = "clippy" },
-            inlayHints = { enable = true },
           },
         },
       },

@@ -1,7 +1,6 @@
 #!/bin/bash
 
 wifi=(
-  padding_right=$PAD_ITEM
   label.width=0
   icon="$WIFI_DISCONNECTED"
   script="$PLUGIN_DIR/wifi.sh"

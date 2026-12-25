@@ -4,7 +4,6 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 BINARY="$SCRIPT_DIR/helper"
 BOOTSTRAP="${1:?usage: helper-run.sh <bootstrap-name>}"
-SERVICE=homebrew.mxcl.sketchybar
 CACHE_DIR="$HOME/Library/Caches/sketchybar"
 RECOVERY_GUARD="$CACHE_DIR/helper-recovery"
 PARENT_READY_FIFO="${SKETCHYBAR_HELPER_READY_FIFO:?ready fifo required}"
@@ -53,10 +52,15 @@ esac
 $ready || exit "$code"
 [ "$uptime" -lt 300 ] || rmdir "$RECOVERY_GUARD" 2>/dev/null || true
 if mkdir "$RECOVERY_GUARD" 2>/dev/null; then
-  for _ in 1 2 3; do
-    $stopping && exit 0
-    launchctl kickstart -k "gui/$(id -u)/$SERVICE" && exit "$code"
-    sleep 0.5
+  for label in sh.brew.sketchybar homebrew.mxcl.sketchybar; do
+    service="gui/$UID/$label"
+    launchctl print "$service" >/dev/null 2>&1 || continue
+    for _ in 1 2 3; do
+      $stopping && exit 0
+      launchctl kickstart -k "$service" && exit "$code"
+      sleep 0.5
+    done
+    break
   done
   printf 'sketchybar helper recovery failed; restart SketchyBar manually\n' >&2
 else

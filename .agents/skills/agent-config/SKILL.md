@@ -188,7 +188,7 @@ tracked layout and package links.
 
 - Leave Prompts alone for Claude, Codex, Kimi, and Pi. Keep zero presets for
   Claude, Kimi, and Pi; Codex preset counts vary by machine and are not
-  enforced by the live check. Desktop v4.0.33 attempts startup import when the
+  enforced by the live check. Desktop v4.0.61 attempts startup import when the
   entire shared `prompts` table is empty; where a machine uses that safeguard,
   keep one inactive Codex preset to prevent the import. Enabling a preset can
   write through a Stow link into the repository. Pi's active state is inferred
