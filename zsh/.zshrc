@@ -221,11 +221,17 @@ fi
 
 ########################## 🔽 FUNCTION 🔽 #######################
 function y() {
-  local tmp="$(mktemp -t "yazi-cwd.XXXXXX")" cwd
-  yazi "$@" --cwd-file="$tmp"
-  if cwd="$(command cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
-    builtin cd -- "$cwd"
+  local tmp cwd result=0
+  tmp=$(mktemp -t "yazi-cwd.XXXXXX") || return $?
+  yazi "$@" --cwd-file="$tmp" || result=$?
+  if (( result == 0 )); then
+    # Read through EOF to preserve trailing newlines in directory names.
+    IFS= read -r -d '' cwd < "$tmp" || :
+    if [[ -n $cwd && $cwd != "$PWD" ]]; then
+      builtin cd -- "$cwd" || result=$?
+    fi
   fi
   /bin/rm -f -- "$tmp"
+  return $result
 }
 ########################## 🔼 FUNCTION 🔼 #######################

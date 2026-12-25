@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bison build-essential libevent-dev libncurses-dev jq luajit ripgrep stow zsh
+            bison build-essential file libevent-dev libncurses-dev jq luajit ripgrep stow zsh
       - name: Build tmux 3.8a for the copy-mode tests
         working-directory: ${{ runner.temp }}
         run: |

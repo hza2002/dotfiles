@@ -611,6 +611,43 @@ EOF
   fi
 }
 
+check_zsh_helpers() {
+  local home="$CHECK_ROOT/zsh-helpers" file
+  mkdir -p "$home/image"
+  env -i HOME="$home" TMPDIR="$home" PATH=/usr/bin:/bin ZDOTDIR="$REPO_ROOT/zsh" \
+      /bin/zsh -f <<'ZSH'
+source "$ZDOTDIR/.zshrc"
+setopt errexit
+start=$PWD
+dest=$HOME/$'reports\n'
+mkdir "$HOME/reports" "$dest"
+yazi() {
+  cwd_file=${1#--cwd-file=}
+  print -rn -- "$dest" > "$cwd_file"
+  return "$rc"
+}
+rc=42
+y && exit 1
+[[ $? == 42 && $PWD == "$start" && ! -e $cwd_file ]]
+rc=0
+y
+[[ $PWD -ef "$dest" && ! -e $cwd_file ]]
+dest=$HOME/missing
+y 2>/dev/null && exit 1
+[[ ! -e $cwd_file ]]
+unset cwd_file
+mktemp() { return 17 }
+y && exit 1
+[[ $? == 17 && ! -v cwd_file ]]
+ZSH
+
+  for file in "$home/image/script.py" "$home/directory.txt"; do
+    printf 'preview_fixture\n' > "$file"
+    env -i HOME="$home" PATH=/usr/bin:/bin "$REPO_ROOT/zsh/.config/fzf/fzf-preview.sh" "$file" |
+      grep -q preview_fixture
+  done
+}
+
 check_python_and_toml() {
   local scope=${1:-.} manifest="$CHECK_ROOT/python-toml-files"
   find_sources --files --type py --type toml -- "$scope" >"$manifest"
@@ -837,7 +874,11 @@ check_component() {
   local component=$1 selector=${2:-} extension_dir
   case "$component" in
     cx-cli) run "Codex account CLI" python3 cx-cli/tests/cx_test.py; return ;;
-    zsh) run "Zsh startup contract" check_zsh_startup; return ;;
+    zsh)
+      run "Zsh startup contract" check_zsh_startup
+      run "Zsh Yazi and fzf helpers" check_zsh_helpers
+      return
+      ;;
     tools) run "CC Switch upgrade transaction" python3 tools/tests/ccswitch_pair_test.py ;;
     tmux)
       if [[ "$selector" != copy-mode ]]; then

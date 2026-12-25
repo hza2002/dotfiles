@@ -680,7 +680,7 @@ extensions, reads personal SSH inventories or runs `./check agent-config live`.
 | `./check sketchybar front_app` | Only `front_app_test.sh` |
 | `./check tmux` | Startup and copy-mode behavior |
 | `./check tmux copy-mode` | Only copy-mode behavior |
-| `./check zsh` | Zsh startup contract |
+| `./check zsh` | Zsh startup, Yazi directory changes and fzf previews |
 | `./check ghostty` | Ghostty configuration |
 | `./check frpp` | macOS frp-panel client launcher and plist installation |
 | `./check chrome-icon` | Chrome icon installer and plist files |

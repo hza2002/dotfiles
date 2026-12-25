@@ -15,10 +15,10 @@ fi
 
 file=${1/#\~\//$HOME/}
 [[ $file = /* ]] || file="./$file"
-type=$(file --dereference --mime -- "$file") || exit
+type=$(file -b --dereference --mime -- "$file") || exit
 
-if [[ ! $type =~ image/ ]]; then
-  if [[ $type =~ directory ]]; then
+if [[ $type != image/* ]]; then
+  if [[ $type == inode/directory* ]]; then
     if command -v tree >/dev/null; then
       tree -C "$file"
     else
